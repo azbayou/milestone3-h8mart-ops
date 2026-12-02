@@ -1,0 +1,64 @@
+# O3 & O5 - Verifikasi Order Stok Menipis, Idempotensi Order Ganda & Header Auth 403
+
+Diambil langsung melalui `curl -i` ke `POST http://localhost:5690/webhook/h8mart-order` pada `2026-12-02` (dengan verifikasi ulang `O3` pasca-perbaikan credential `X-Api-Key`).
+
+## O3: `fixtures/event-order-created-stok-menipis.json` (`HM-TEST-003`, `M001/SKU-004` stok=6, diminta=4, sisa=2)
+```http
+HTTP/1.1 200 OK
+Content-Security-Policy: sandbox allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols
+Content-Type: application/json; charset=utf-8
+Content-Length: 152
+ETag: W/"98-nuEAL/soZOEKJGr7s/KMDO3XuZs"
+Vary: Accept-Encoding
+Date: Wed, 02 Dec 2026 02:28:31 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"status":"diterima","order_id":"HM-TEST-003","peringatan":"stok_menipis","item_menipis":[{"sku":"SKU-004","diminta":4,"tersedia":6,"sisa_estimasi":2}]}
+```
+Verifikasi Mock Notification API (`GET http://localhost:8080/notify/messages`):
+```json
+{"id":5,"channel":"merchant-ops","title":"[STOK TIPIS] Order HM-TEST-003 (M001)","text":"Order HM-TEST-003 diterima dengan peringatan stok tipis pada M001: SKU-004 (sisa 2)","received_at":"2026-12-02T02:28:30.998Z"}
+```
+
+## O5a: Kirim ulang `fixtures/event-order-created-ok.json` (`HM-TEST-001`) -> `200 OK` (`replayed: true`)
+```http
+HTTP/1.1 200 OK
+Content-Security-Policy: sandbox allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols
+Content-Type: application/json; charset=utf-8
+Content-Length: 62
+ETag: W/"3e-Cd0z1/+UfZNASNR/AtYF3drThhQ"
+Vary: Accept-Encoding
+Date: Wed, 02 Dec 2026 01:34:24 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"status":"diterima","order_id":"HM-TEST-001","replayed":true}
+```
+
+## Verifikasi Database `core.orders`: `HM-TEST-001` Tetap 1 Baris
+```
+  order_id   | merchant_id | status | total_amount | product_id | qty 
+-------------+-------------+--------+--------------+------------+-----
+ HM-TEST-001 | M001        | active |        80000 | P001       |   1
+ HM-TEST-003 | M001        | active |       120000 | P004       |   4
+(2 rows)
+```
+
+## O5b: Token Salah -> Ditolak HTTP `403 Forbidden`
+```http
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Basic realm="Webhook"
+Date: Wed, 02 Dec 2026 01:34:24 GMT
+
+Authorization data is wrong!
+```
+
+## O5c: Tanpa Header Token -> Ditolak HTTP `403 Forbidden`
+```http
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Basic realm="Webhook"
+Date: Wed, 02 Dec 2026 01:34:24 GMT
+
+Authorization data is wrong!
+```

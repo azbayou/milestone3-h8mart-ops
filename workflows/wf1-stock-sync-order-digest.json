@@ -16,6 +16,7 @@
       ],
       "id": "cf3142c9-5d23-4dda-ab2c-959f4c90c87a",
       "name": "Ambil Daftar Merchant",
+      "executeOnce": true,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -61,6 +62,7 @@
       "retryOnFail": true,
       "waitBetweenTries": 1000,
       "onError": "continueErrorOutput",
+      "maxTries": 3,
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
@@ -313,6 +315,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
@@ -440,10 +443,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
+        "query": "WITH ref_date AS (\n  SELECT CASE\n    WHEN TRIM($1::text) ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN TRIM($1::text)::date\n    ELSE (SELECT hari_data_terakhir FROM core.data_info LIMIT 1)\n  END AS target_date\n)\nSELECT\n  r.target_date::text AS target_date,\n  COUNT(o.order_id)::int AS total_orders,\n  COUNT(o.order_id) FILTER (WHERE o.status = 'delivered')::int AS delivered_orders,\n  COUNT(o.order_id) FILTER (WHERE o.status IN ('cancelled', 'failed'))::int AS cancelled_or_failed,\n  COUNT(o.order_id) FILTER (WHERE o.status = 'active')::int AS active_orders,\n  COUNT(o.order_id) FILTER (\n    WHERE o.status = 'delivered' AND d.actual_minutes <= d.promised_minutes\n  )::int AS on_time_orders,\n  COALESCE(\n    ROUND(\n      100.0 * COUNT(o.order_id) FILTER (WHERE o.status IN ('cancelled', 'failed'))\n      / NULLIF(COUNT(o.order_id), 0),\n      2\n    ),\n    0\n  ) AS cancel_rate_pct,\n  COALESCE(\n    ROUND(\n      100.0 * COUNT(o.order_id) FILTER (\n        WHERE o.status = 'delivered' AND d.actual_minutes <= d.promised_minutes\n      )\n      / NULLIF(COUNT(o.order_id) FILTER (WHERE o.status = 'delivered'), 0),\n      2\n    ),\n    0\n  ) AS sla_30m_pct\nFROM ref_date r\nLEFT JOIN core.orders o ON o.order_date = r.target_date\nLEFT JOIN core.deliveries d ON d.order_id = o.order_id\nGROUP BY r.target_date;",
         "options": {
           "queryReplacement": "={{ String($json.target_date || 'default').replace(/,/g, '').trim() || 'default' }}"
-        },
-        "query": "WITH ref_date AS (\n  SELECT CASE\n    WHEN TRIM($1::text) ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN TRIM($1::text)::date\n    ELSE (SELECT hari_data_terakhir FROM core.data_info LIMIT 1)\n  END AS target_date\n)\nSELECT\n  r.target_date::text AS target_date,\n  COUNT(o.order_id)::int AS total_orders,\n  COUNT(o.order_id) FILTER (WHERE o.status = 'delivered')::int AS delivered_orders,\n  COUNT(o.order_id) FILTER (WHERE o.status IN ('cancelled', 'failed'))::int AS cancelled_or_failed,\n  COUNT(o.order_id) FILTER (WHERE o.status = 'active')::int AS active_orders,\n  COUNT(o.order_id) FILTER (\n    WHERE o.status = 'delivered' AND d.actual_minutes <= d.promised_minutes\n  )::int AS on_time_orders,\n  COALESCE(\n    ROUND(\n      100.0 * COUNT(o.order_id) FILTER (WHERE o.status IN ('cancelled', 'failed'))\n      / NULLIF(COUNT(o.order_id), 0),\n      2\n    ),\n    0\n  ) AS cancel_rate_pct,\n  COALESCE(\n    ROUND(\n      100.0 * COUNT(o.order_id) FILTER (\n        WHERE o.status = 'delivered' AND d.actual_minutes <= d.promised_minutes\n      )\n      / NULLIF(COUNT(o.order_id) FILTER (WHERE o.status = 'delivered'), 0),\n      2\n    ),\n    0\n  ) AS sla_30m_pct\nFROM ref_date r\nLEFT JOIN core.orders o ON o.order_date = r.target_date\nLEFT JOIN core.deliveries d ON d.order_id = o.order_id\nGROUP BY r.target_date;"
+        }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
@@ -453,6 +456,7 @@
       ],
       "id": "612222a8-5ed7-4886-8842-9602f1a272d0",
       "name": "Hitung KPI Harian",
+      "executeOnce": true,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -508,18 +512,16 @@
     },
     {
       "parameters": {
-        "authentication": "none",
         "endpointUrl": "http://n8n:5678/mcp/h8mart-tools",
-        "inputMode": "json",
-        "jsonInput": "={{ JSON.stringify({ merchant_id: 'ALL', target_date: $('Hitung KPI Harian').first().json.target_date }) }}",
-        "options": {
-          "timeout": 30000
-        },
-        "serverTransport": "httpStreamable",
         "tool": {
           "__rl": true,
           "mode": "id",
           "value": "get_merchant_cancel_reasons"
+        },
+        "inputMode": "json",
+        "jsonInput": "={{ JSON.stringify({ merchant_id: 'ALL', target_date: $('Hitung KPI Harian').first().json.target_date }) }}",
+        "options": {
+          "timeout": 30000
         }
       },
       "type": "@n8n/n8n-nodes-langchain.mcpClient",
@@ -536,8 +538,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const kpi = $('Hitung KPI Harian').first().json;\nconst mcpItems = $input.all().map((item) => item.json);\n\n// Ekstrak baris alasan batal dari berbagai bentuk respons MCP Client (content[0].text / response / array langsung)\nconst reasons = [];\nconst pushCandidate = (val) => {\n  if (!val) return;\n  if (Array.isArray(val)) {\n    for (const entry of val) pushCandidate(entry);\n    return;\n  }\n  if (typeof val === 'string') {\n    try {\n      pushCandidate(JSON.parse(val));\n    } catch {\n      const trimmed = val.trim();\n      if (trimmed) reasons.push({ cancel_reason: trimmed, jumlah_kasus: '' });\n    }\n    return;\n  }\n  if (typeof val === 'object') {\n    if (Array.isArray(val.content)) {\n      for (const c of val.content) {\n        if (c && c.text !== undefined) pushCandidate(c.text);\n        else pushCandidate(c);\n      }\n      return;\n    }\n    if (val.response !== undefined) { pushCandidate(val.response); return; }\n    if (val.result !== undefined) { pushCandidate(val.result); return; }\n    if (Array.isArray(val.rows)) { pushCandidate(val.rows); return; }\n    if (Array.isArray(val.reasons)) { pushCandidate(val.reasons); return; }\n    if (val.cancel_reason || val.reason) {\n      reasons.push(val);\n    }\n  }\n};\n\nfor (const item of mcpItems) pushCandidate(item);\n\nconst filteredReasons = reasons.filter(\n  (r) => r && (r.cancel_reason || r.reason) && r.cancel_reason !== 'tidak_ada_pembatalan'\n);\n\nconst topReasonsText = filteredReasons\n  .slice(0, 3)\n  .map((r, idx) => {\n    const label = String(r.cancel_reason || r.reason);\n    const cnt = r.jumlah_kasus ?? r.case_count ?? r.total_cases ?? r.jumlah ?? r.count ?? '';\n    return `${idx + 1}. <code>${label}</code>${cnt !== '' ? ` (${cnt} order)` : ''}`;\n  })\n  .join('\\n') || 'Tidak ada pembatalan';\n\nconst topReasonsPlain = filteredReasons\n  .slice(0, 3)\n  .map((r) => `${r.cancel_reason || r.reason}:${r.jumlah_kasus ?? r.case_count ?? '?'}`)\n  .join(', ') || 'none';\n\nconst telegramHtml =\n  `<b>[DIGEST OPS 07:00] H8Mart · Ringkasan Harian</b>\\n` +\n  `Tanggal Data: <b>${kpi.target_date}</b>\\n\\n` +\n  `• Total Order: <b>${kpi.total_orders}</b> (Terkirim: ${kpi.delivered_orders}, Aktif: ${kpi.active_orders})\\n` +\n  `• Batal / Gagal: <b>${kpi.cancelled_or_failed}</b> dari ${kpi.total_orders} (Cancel Rate: <b>${kpi.cancel_rate_pct}%</b>)\\n` +\n  `• Tepat Waktu ≤30m: <b>${kpi.on_time_orders}</b> dari ${kpi.delivered_orders} (SLA 30m: <b>${kpi.sla_30m_pct}%</b>)\\n\\n` +\n  `<b>Alasan Batal Teratas (via MCP WF2):</b>\\n${topReasonsText}`;\n\nreturn [{\n  json: {\n    ...kpi,\n    top_reasons: filteredReasons.slice(0, 3),\n    telegram_html: telegramHtml,\n    notify_text: `Digest ${kpi.target_date}: total=${kpi.total_orders}, cancel_rate=${kpi.cancel_rate_pct}%, sla_30m=${kpi.sla_30m_pct}%, top_reasons=[${topReasonsPlain}]`,\n  }\n}];",
-        "mode": "runOnceForAllItems"
+        "jsCode": "const kpi = $('Hitung KPI Harian').first().json;\nconst mcpItems = $input.all().map((item) => item.json);\n\n// Ekstrak baris alasan batal dari berbagai bentuk respons MCP Client (content[0].text / response / array langsung)\nconst reasons = [];\nconst pushCandidate = (val) => {\n  if (!val) return;\n  if (Array.isArray(val)) {\n    for (const entry of val) pushCandidate(entry);\n    return;\n  }\n  if (typeof val === 'string') {\n    try {\n      pushCandidate(JSON.parse(val));\n    } catch {\n      const trimmed = val.trim();\n      if (trimmed) reasons.push({ cancel_reason: trimmed, jumlah_kasus: '' });\n    }\n    return;\n  }\n  if (typeof val === 'object') {\n    if (Array.isArray(val.content)) {\n      for (const c of val.content) {\n        if (c && c.text !== undefined) pushCandidate(c.text);\n        else pushCandidate(c);\n      }\n      return;\n    }\n    if (val.response !== undefined) { pushCandidate(val.response); return; }\n    if (val.result !== undefined) { pushCandidate(val.result); return; }\n    if (Array.isArray(val.rows)) { pushCandidate(val.rows); return; }\n    if (Array.isArray(val.reasons)) { pushCandidate(val.reasons); return; }\n    if (val.cancel_reason || val.reason) {\n      reasons.push(val);\n    }\n  }\n};\n\nfor (const item of mcpItems) pushCandidate(item);\n\nconst filteredReasons = reasons.filter(\n  (r) => r && (r.cancel_reason || r.reason) && r.cancel_reason !== 'tidak_ada_pembatalan'\n);\n\nconst topReasonsText = filteredReasons\n  .slice(0, 3)\n  .map((r, idx) => {\n    const label = String(r.cancel_reason || r.reason);\n    const cnt = r.jumlah_kasus ?? r.case_count ?? r.total_cases ?? r.jumlah ?? r.count ?? '';\n    return `${idx + 1}. <code>${label}</code>${cnt !== '' ? ` (${cnt} order)` : ''}`;\n  })\n  .join('\\n') || 'Tidak ada pembatalan';\n\nconst topReasonsPlain = filteredReasons\n  .slice(0, 3)\n  .map((r) => `${r.cancel_reason || r.reason}:${r.jumlah_kasus ?? r.case_count ?? '?'}`)\n  .join(', ') || 'none';\n\nconst telegramHtml =\n  `<b>[DIGEST OPS 07:00] H8Mart · Ringkasan Harian</b>\\n` +\n  `Tanggal Data: <b>${kpi.target_date}</b>\\n\\n` +\n  `• Total Order: <b>${kpi.total_orders}</b> (Terkirim: ${kpi.delivered_orders}, Aktif: ${kpi.active_orders})\\n` +\n  `• Batal / Gagal: <b>${kpi.cancelled_or_failed}</b> dari ${kpi.total_orders} (Cancel Rate: <b>${kpi.cancel_rate_pct}%</b>)\\n` +\n  `• Tepat Waktu ≤30m: <b>${kpi.on_time_orders}</b> dari ${kpi.delivered_orders} (SLA 30m: <b>${kpi.sla_30m_pct}%</b>)\\n\\n` +\n  `<b>Alasan Batal Teratas (via MCP WF2):</b>\\n${topReasonsText}`;\n\nreturn [{\n  json: {\n    ...kpi,\n    top_reasons: filteredReasons.slice(0, 3),\n    telegram_html: telegramHtml,\n    notify_text: `Digest ${kpi.target_date}: total=${kpi.total_orders}, cancel_rate=${kpi.cancel_rate_pct}%, sla_30m=${kpi.sla_30m_pct}%, top_reasons=[${topReasonsPlain}]`,\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -550,15 +551,13 @@
     },
     {
       "parameters": {
+        "chatId": "[CHAT_ID_OPS]",
+        "text": "={{ $('Tambah Alasan Digest').item.json.telegram_html }}",
         "additionalFields": {
           "appendAttribution": false,
           "disable_web_page_preview": true,
           "parse_mode": "HTML"
-        },
-        "chatId": "[CHAT_ID_OPS]",
-        "operation": "sendMessage",
-        "resource": "message",
-        "text": "={{ $('Tambah Alasan Digest').item.json.telegram_html }}"
+        }
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -581,17 +580,16 @@
     },
     {
       "parameters": {
-        "authentication": "genericCredentialType",
-        "contentType": "json",
-        "genericAuthType": "httpHeaderAuth",
-        "jsonBody": "={{ { channel: 'ops-digest', title: 'Digest Harian H8Mart ' + $('Tambah Alasan Digest').item.json.target_date, text: $('Tambah Alasan Digest').item.json.notify_text } }}",
         "method": "POST",
-        "options": {
-          "timeout": 10000
-        },
+        "url": "http://mock-api:8080/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "url": "http://mock-api:8080/notify"
+        "jsonBody": "={{ { channel: 'ops-digest', title: 'Digest Harian H8Mart ' + $('Tambah Alasan Digest').item.json.target_date, text: $('Tambah Alasan Digest').item.json.notify_text } }}",
+        "options": {
+          "timeout": 10000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
@@ -601,10 +599,10 @@
       ],
       "id": "426160ec-426e-44fc-9c54-e12bc09b277c",
       "name": "Kirim Digest Notification",
-      "onError": "continueRegularOutput",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
@@ -805,10 +803,10 @@
       "id": "65ca4bf7-5e45-4479-a689-622fe0c69d64",
       "name": "Cek Idempotensi & Stok Order",
       "executeOnce": true,
-      "onError": "continueErrorOutput",
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -1044,10 +1042,10 @@
       "id": "92c576ba-a3b6-452c-b994-776e1799e553",
       "name": "Catat Order",
       "executeOnce": true,
-      "onError": "continueErrorOutput",
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -1205,6 +1203,13 @@
       "name": "Respon 409 Stok Habis"
     },
     {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", alasan: \"internal_error\", pesan: $json.error?.message || $json.message || \"Gagal memproses order di database\" } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
       "id": "657cb70e-d868-464e-8391-146d944cdabe",
       "name": "Respon 500 Gagal Server",
       "type": "n8n-nodes-base.respondToWebhook",
@@ -1212,14 +1217,7 @@
       "position": [
         1136,
         1872
-      ],
-      "parameters": {
-        "options": {
-          "responseCode": 500
-        },
-        "respondWith": "json",
-        "responseBody": "={{ { status: \"error\", alasan: \"internal_error\", pesan: $json.error?.message || $json.message || \"Gagal memproses order di database\" } }}"
-      }
+      ]
     }
   ],
   "connections": {
@@ -1700,9 +1698,8 @@
     "timezone": "Asia/Jakarta",
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "all",
-    "errorWorkflow": "x1C4sCV1JoOVzSfe"
+    "errorWorkflow": "GANTI-ID-WF5"
   },
-  "pinData": {},
   "staticData": null,
   "tags": [],
   "meta": {

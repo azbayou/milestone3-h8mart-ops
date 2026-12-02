@@ -1,0 +1,25 @@
+# S4, D2, R3 - Verifikasi Kegagalan Diam-Diam & Ambang Durasi Lambat
+
+Seluruh pengujian di bawah ini telah diverifikasi pasca-perbaikan `Header Auth - Mock API Key` (`X-Api-Key`).
+
+## 1. S4 - Kegagalan Diam-Diam #1: Sinkron Stok 0 Baris (`Exec #291 -> WF5 Exec #292`, `2026-12-02`)
+- Kondisi uji: `POST http://localhost:8080/admin/stock-outage?on=1` (seluruh merchant normal menjawab HTTP `200` dengan `items: []`).
+- Eksekusi `WF1` (`Exec #291`): berstatus `error` di node `Gagal: Sinkron 0 Baris` (`Stop and Error`, `business_key=stock-sync-0-rows`).
+- Verifikasi isolasi gagal diam-diam: `kumaRan = False` (`Heartbeat Uptime Kuma` **TIDAK** dipanggil) dan `upsertRan = False` (`core.merchant_stock` tidak ditimpa kosong).
+- Error Workflow `WF5` (`x1C4sCV1JoOVzSfe`) terpicu otomatis pada **`Exec #292`** (`status: success`): mengirim alert Telegram ke grup `H8Mart Tim Ops` (`ok: true`) dan mencatat `/notify` (`channel: "ops-alerts"`, ID `5`).
+- Pemulihan: `POST /admin/stock-outage?on=0` + sinkron sehat `Exec #294` (`Run #55`, `duration_ms=7512`).
+
+## 2. D2 - Kegagalan Diam-Diam #2: Digest Harian Kosong (`2099-01-01`, `Exec #226 -> WF5 Exec #227`)
+- Kondisi uji: `target_date = '2099-01-01'` pada `WF1 Jalur C`.
+- Output `Hitung KPI Harian` (`Exec #226`):
+  `{"target_date": "2099-01-01", "total_orders": 0, "delivered_orders": 0, "cancelled_or_failed": 0, "active_orders": 0, "on_time_orders": 0, "cancel_rate_pct": "0", "sla_30m_pct": "0"}`
+- Node `Digest Kosong?` mengarah ke `Gagal: Digest Kosong` (`Stop and Error`, `[business_key=2099-01-01] Kegagalan diam-diam terdeteksi: Digest harian kosong (0 order pada tanggal 2099-01-01).`).
+- Error Workflow `WF5` terpicu otomatis pada **`Exec #227`** (`status: success`) dan mengirim alert ke grup `H8Mart Tim Ops` (`[CHAT_ID_OPS]`).
+- Pemulihan: kembali ke `core.data_info.hari_data_terakhir` (`2026-11-27`), terverifikasi pada `Exec #286` (`total_orders: 162`, `ops-digest` ID `2`).
+
+## 3. R3 - Deteksi Ambang Durasi Lambat (`duration_ms > 10.000 ms`, `Exec #290`, `Run #53`, `2026-12-02`)
+- Kondisi uji: `POST http://localhost:8080/admin/slow-ms?ms=9500` pada mock Merchant API `M007`.
+- Eksekusi `WF1` (`Exec #290`, `Run #53` di `ops.sync_runs`):
+  `run_id=53 | 2026-12-02 09:24:13.733254+07 | merchants_total=12 | merchants_ok=11 | rows_synced=188 | new_stockouts=0 | duration_ms=14782`
+- Karena `duration_ms = 14782 > 10000`, node `Terlalu Lambat?` mengarah ke `Alert Pelambatan` -> mengirim pesan `[SLOW]` ke grup Telegram `H8Mart Tim Ops` (`ok: true`, `message_id: 301`), dan `Heartbeat Uptime Kuma` membalas `{"ok": true}`.
+- Pemulihan: `POST /admin/slow-ms?ms=2500` -> sinkron sehat `Exec #294` kembali normal (`duration_ms = 7512 <= 10000`).

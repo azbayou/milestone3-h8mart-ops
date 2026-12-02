@@ -1,0 +1,47 @@
+# D1 + M2 - Verifikasi Digest Harian (WF1 Jalur C) vs SQL Independen & MCP WF2
+
+## 1. Query SQL Independen (`core.orders` + `core.deliveries` + `core.data_info`, dijalankan `2026-12-02`)
+```sql
+WITH d AS (SELECT hari_data_terakhir FROM core.data_info)
+SELECT
+  o.order_date,
+  COUNT(*) AS total_orders,
+  COUNT(*) FILTER (WHERE o.status = 'delivered') AS delivered_orders,
+  COUNT(*) FILTER (WHERE o.status IN ('cancelled','failed')) AS cancelled_or_failed,
+  COUNT(*) FILTER (WHERE o.status = 'active') AS active_orders,
+  COUNT(*) FILTER (WHERE o.status = 'delivered' AND dl.actual_minutes <= dl.promised_minutes) AS on_time_orders,
+  ROUND(100.0 * COUNT(*) FILTER (WHERE o.status IN ('cancelled','failed')) / COUNT(*), 2) AS cancel_rate_pct,
+  ROUND(100.0 * COUNT(*) FILTER (WHERE o.status = 'delivered' AND dl.actual_minutes <= dl.promised_minutes)
+    / COUNT(*) FILTER (WHERE o.status = 'delivered'), 2) AS sla_30m_pct
+FROM core.orders o
+LEFT JOIN core.deliveries dl USING (order_id)
+WHERE o.order_date = (SELECT hari_data_terakhir FROM d)
+GROUP BY o.order_date;
+```
+Hasil:
+```
+ order_date | total_orders | delivered_orders | cancelled_or_failed | active_orders | on_time_orders | cancel_rate_pct | sla_30m_pct 
+------------+--------------+------------------+---------------------+---------------+----------------+-----------------+-------------
+ 2026-11-27 |          162 |              134 |                  25 |             3 |            111 |           15.43 |       82.84
+(1 row)
+```
+
+## 2. Output Aktual WF1 Jalur C Pasca-Fix (`Exec #286`, `2026-12-02 02:22:56 UTC`)
+- Node `Hitung KPI Harian`:
+  ```json
+  {"target_date": "2026-11-27", "total_orders": 162, "delivered_orders": 134, "cancelled_or_failed": 25, "active_orders": 3, "on_time_orders": 111, "cancel_rate_pct": "15.43", "sla_30m_pct": "82.84"}
+  ```
+- Node `Alasan Batal Teratas` (MCP Client `http://n8n:5678/mcp/h8mart-tools` -> memicu WF2 `get_merchant_cancel_reasons` dengan `merchant_id="ALL"`, `target_date="2026-11-27"`, terverifikasi juga pada WF2 `Exec #225`):
+  1. `kurir_tidak_ada`: 9 kasus (36%)
+  2. `stok_habis`: 9 kasus (36%)
+  3. `merchant_menolak`: 3 kasus (12%)
+  4. `pelanggan_membatalkan`: 2 kasus (8%)
+  5. `pembayaran_gagal`: 2 kasus (8%)
+- Node `Kirim Digest Telegram` mengirim ringkasan ke grup `H8Mart Tim Ops` (`[CHAT_ID_OPS]`, `ok: true`, `message_id: 297`).
+- Node `Kirim Digest Notification` (`POST http://mock-api:8080/notify`, `channel: "ops-digest"`): sukses (`id: 2`):
+  ```json
+  {"id":2,"channel":"ops-digest","title":"Digest Harian H8Mart 2026-11-27","text":"Digest 2026-11-27: total=162, cancel_rate=15.43%, sla_30m=82.84%, top_reasons=[kurir_tidak_ada:9, stok_habis:9, merchant_menolak:3]","received_at":"2026-12-02T02:22:57.099Z"}
+  ```
+
+## 3. Kesimpulan Pencocokan (`D1` + `M2`)
+Seluruh metrik KPI (`162` total order, `134` terkirim, `25` batal/gagal, `3` aktif, `111` tepat waktu, `15.43%` cancel rate, `82.84%` SLA 30 menit) cocok **100%** antara query SQL independen dan output eksekusi `WF1 Jalur C` (`#286`) + `WF2 MCP Server` + Telegram + Notification API.

@@ -1,0 +1,18 @@
+# M1 & M2 - Verifikasi Keamanan Role Read-Only `mcp_reader` & Penggunaan Tool MCP WF2
+
+## 1. M1 - Uji Tolak `INSERT` dengan Role `mcp_reader` (2026-12-02 08:34 WIB)
+Perintah:
+```bash
+docker compose exec -T postgres psql -U mcp_reader -d h8mart -c "INSERT INTO ops.dead_letter(workflow) VALUES ('test_readonly');"
+```
+Output aktual:
+```text
+ERROR:  cannot execute INSERT in a read-only transaction
+EXIT_CODE=1
+```
+Role `mcp_reader` memiliki `default_transaction_read_only = on` (`seed/03-roles.sql`) sehingga seluruh operasi tulis (`INSERT`, `UPDATE`, `DELETE`) ditolak di level mesin database PostgreSQL.
+
+## 2. M2 - Verifikasi Eksekusi Tool MCP WF2 (`http://n8n:5678/mcp/h8mart-tools`)
+WF2 (`wuxA2LZFuggB2OU4`, `WF2 · Merchant Data Tools (MCP Server)`) melayani 3 tool Postgres read-only (`GANTI-ID-PG-MCP-READER`) yang terverifikasi dipanggil oleh:
+1. **MCP Client deterministik (WF1 Jalur C Digest):** Execution `#224` memicu WF2 Execution `#225` (`get_merchant_cancel_reasons`, `merchant_id="ALL"`, `target_date="2026-11-27"`).
+2. **MCP Client Tool (AI Agent WF3):** Execution `#230..#247` memicu WF2 Executions `#231, #232, #234, #236, #238, #240, #246, #248` (`get_merchant_daily_kpi`, `get_merchant_cancel_reasons`, `get_merchant_stock_status`).

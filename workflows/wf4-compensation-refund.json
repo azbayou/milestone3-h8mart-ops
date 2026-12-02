@@ -1,0 +1,1592 @@
+{
+  "name": "WF4 · Kompensasi dan Refund",
+  "description": "Mengotomatisasi penerbitan voucher kompensasi keterlambatan (delivery.late) serta refund order gagal (order.failed) dengan verifikasi status pembayaran DB, idempotensi berlapis, approval Telegram Tim Finance (> Rp100.000), retry 3x, dan eskalasi dead-letter ke WF5.",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### 1 · Terima Event, Ambil Order & Evaluasi Kebijakan D3\nWebhook POST /webhook/h8mart-events (Header Auth), validasi struktur payload, lookup core.orders (payment_status & total_amount DB), serta routing kebijakan D3.",
+        "height": 580,
+        "width": 1380,
+        "color": 5
+      },
+      "id": "f4000001-0000-4000-8000-000000000101",
+      "name": "Catatan: Event & Kebijakan D3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2 · Jalur delivery.late: Voucher Otomatis Idempotent\nTier kompensasi: Rp10.000 (1-15m), Rp20.000 (16-30m), Rp30.000 (>30m). Idempotent key voucher-<order_id>, Retry 3x Payment API, dead-letter + WF5 jika gagal.",
+        "height": 680,
+        "width": 1560,
+        "color": 4
+      },
+      "id": "f4000001-0000-4000-8000-000000000102",
+      "name": "Catatan: Jalur Voucher Keterlambatan",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        -540
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3 · Jalur order.failed: Refund Otomatis, Approval Finance (HITL) & Dead-Letter\nAuto <= Rp100.000 vs Telegram Send & Wait Finance > Rp100.000 (Approve Within Chat). Decline -> rejected (0 panggilan Payment). Retry 3x Payment API -> dead-letter + Stop and Error ke WF5.",
+        "height": 680,
+        "width": 2840,
+        "color": 6
+      },
+      "id": "f4000001-0000-4000-8000-000000000103",
+      "name": "Catatan: Jalur Refund & Approval Finance",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "h8mart-events",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000001",
+      "name": "Webhook Event Masuk",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        40
+      ],
+      "webhookId": "f4000001-0000-4000-8000-000000000901",
+      "executeOnce": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-WEBHOOK-AUTH",
+          "name": "Header Auth - Webhook H8Mart"
+        }
+      },
+      "notes": "Menerima event delivery.late dan order.failed via POST /webhook/h8mart-events dengan Header Auth X-H8Mart-Token."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst body = (raw.body && typeof raw.body === 'object') ? raw.body : raw;\nconst event = typeof body.event === 'string' ? body.event.trim() : '';\nconst orderId = typeof body.order_id === 'string' ? body.order_id.trim() : '';\nconst minutesLate = Number(body.minutes_late);\nconst reason = typeof body.reason === 'string' ? body.reason.trim() : '';\n\nconst validEvent =\n  (event === 'delivery.late' && Boolean(orderId) && Number.isFinite(minutesLate) && minutesLate >= 1) ||\n  (event === 'order.failed' && Boolean(orderId));\n\nreturn [{\n  json: {\n    valid_payload: validEvent,\n    event,\n    order_id: orderId,\n    minutes_late: Number.isFinite(minutesLate) ? Math.floor(minutesLate) : 0,\n    reason: reason || 'tidak_disebutkan',\n    raw_payload: body,\n  },\n}];\n"
+      },
+      "id": "f4000001-0000-4000-8000-000000000002",
+      "name": "Validasi Awal Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-valid-payload",
+              "leftValue": "={{ $json.valid_payload }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000003",
+      "name": "Payload Event Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        480,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ditolak\", alasan: \"payload_tidak_valid\", order_id: $('Validasi Awal Payload').first().json.order_id || null } }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000004",
+      "name": "Respon 422 Event Tidak Valid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  req.req_order_id,\n  o.order_id IS NOT NULL AS order_ditemukan,\n  o.order_id,\n  o.customer_id,\n  o.merchant_id,\n  o.zone,\n  o.status AS order_status,\n  o.cancel_reason,\n  o.total_amount::bigint AS total_amount,\n  o.payment_status\nFROM (SELECT $1::text AS req_order_id) req\nLEFT JOIN core.orders o ON o.order_id = req.req_order_id;",
+        "options": {
+          "queryReplacement": "={{ String($('Validasi Awal Payload').first().json.order_id || '').replace(/,/g, '') }}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000005",
+      "name": "Ambil Data Order",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        720,
+        -40
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      },
+      "notes": "Membaca payment_status dan total_amount resmi dari core.orders (tidak pernah mempercayai nominal dari payload)."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const ev = $('Validasi Awal Payload').first().json;\nconst ord = $('Ambil Data Order').first().json;\n\nif (!ord.order_ditemukan) {\n  return [{\n    json: {\n      route: 'order_tidak_ada',\n      order_id: ev.order_id,\n    },\n  }];\n}\n\nif (ev.event === 'delivery.late') {\n  const m = ev.minutes_late;\n  const voucherAmount = m <= 15 ? 10000 : (m <= 30 ? 20000 : 30000);\n  const tierLabel = m <= 15 ? '1-15 menit (ringan)' : (m <= 30 ? '16-30 menit (sedang)' : '>30 menit (berat)');\n  return [{\n    json: {\n      route: 'voucher_late',\n      order_id: ord.order_id,\n      customer_id: ord.customer_id,\n      merchant_id: ord.merchant_id,\n      minutes_late: m,\n      tier_label: tierLabel,\n      amount: voucherAmount,\n      idempotency_key: `voucher-${ord.order_id}`,\n    },\n  }];\n}\n\n// Cabang order.failed: wajib terbayar (captured) dan nominal diambil dari core.orders.total_amount\nif (ord.payment_status !== 'captured') {\n  return [{\n    json: {\n      route: 'belum_dibayar',\n      order_id: ord.order_id,\n      payment_status: ord.payment_status,\n    },\n  }];\n}\n\nconst refundAmount = Number(ord.total_amount);\nconst needApproval = refundAmount > 100000;\nconst rawReason = ev.reason && ev.reason !== 'tidak_disebutkan'\n  ? ev.reason\n  : (ord.cancel_reason || 'order gagal');\n// Sanitasi karakter Markdown (_ * ` [ ]) agar aman 100% di Telegram Send and Wait\nconst safeReason = String(rawReason).replace(/[_*`\\[\\]]/g, ' ').trim();\nconst formattedRupiah = 'Rp' + refundAmount.toLocaleString('id-ID');\nconst approvalMessage = [\n  'Permintaan Persetujuan Refund H8Mart',\n  `Order ID: ${ord.order_id}`,\n  `Merchant: ${ord.merchant_id}`,\n  `Pelanggan: ${ord.customer_id}`,\n  `Nominal Refund: ${formattedRupiah}`,\n  `Alasan Gagal: ${safeReason}`,\n  'Silakan pilih Approve untuk mencairkan refund atau Decline untuk menolak.',\n].join('\\n');\n\nreturn [{\n  json: {\n    route: 'refund_failed',\n    order_id: ord.order_id,\n    customer_id: ord.customer_id,\n    merchant_id: ord.merchant_id,\n    amount: refundAmount,\n    formatted_rupiah: formattedRupiah,\n    need_approval: needApproval,\n    initial_status: needApproval ? 'pending_approval' : 'approved',\n    initial_approved_by: needApproval ? null : 'auto',\n    reason_raw: rawReason,\n    reason_safe_markdown: safeReason,\n    approvalMessage,\n    idempotency_key: `refund-${ord.order_id}`,\n  },\n}];\n"
+      },
+      "id": "f4000001-0000-4000-8000-000000000006",
+      "name": "Tentukan Kebijakan D3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "sw-not-found",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "order_tidak_ada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order_tidak_ada"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "sw-unpaid",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "belum_dibayar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "belum_dibayar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "sw-voucher",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "voucher_late",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "voucher_late"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "sw-refund",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "refund_failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "refund_failed"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "lainnya"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000007",
+      "name": "Routing Kebijakan D3",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1180,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ditolak\", alasan: \"order_tidak_ditemukan\", order_id: $json.order_id } }}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000008",
+      "name": "Respon 404 Order Tidak Ada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1460,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"diabaikan\", alasan: \"belum_dibayar\", order_id: $json.order_id, payment_status: $json.payment_status } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000009",
+      "name": "Respon 200 Belum Dibayar",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"gagal\", alasan: \"database_error\", order_id: $('Validasi Awal Payload').first().json.order_id || null, pesan: $json.error?.message || $json.message || \"Gagal mengakses PostgreSQL\" } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000010",
+      "name": "Respon 500 Gagal Database",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=[business_key={{ $('Validasi Awal Payload').first().json.order_id || 'UNKNOWN' }}] Kegagalan database saat memproses event di WF4: {{ $json.error?.message || $json.message || 'Postgres error' }}"
+      },
+      "id": "f4000001-0000-4000-8000-000000000011",
+      "name": "Gagal: Database",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH p AS (\n  SELECT convert_from(decode($1, 'hex'), 'UTF8')::jsonb AS j\n),\nins AS (\n  INSERT INTO ops.compensations (order_id, kind, amount, idempotency_key, status, note)\n  SELECT\n    p.j->>'order_id',\n    'voucher',\n    (p.j->>'amount')::numeric,\n    p.j->>'idempotency_key',\n    'pending',\n    p.j->>'note'\n  FROM p\n  ON CONFLICT (idempotency_key) DO NOTHING\n  RETURNING comp_id, order_id, kind, amount::bigint AS amount, idempotency_key, status, payment_ref, false AS is_duplicate\n)\nSELECT * FROM ins\nUNION ALL\nSELECT c.comp_id, c.order_id, c.kind, c.amount::bigint AS amount, c.idempotency_key, c.status, c.payment_ref, true AS is_duplicate\nFROM ops.compensations c, p\nWHERE c.idempotency_key = p.j->>'idempotency_key'\n  AND NOT EXISTS (SELECT 1 FROM ins)\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{\n  encodeURIComponent(JSON.stringify({\n    order_id: $json.order_id,\n    amount: $json.amount,\n    idempotency_key: $json.idempotency_key,\n    note: `Telat ${$json.minutes_late} menit (${$json.tier_label})`\n  })).replace(/%([0-9A-F]{2})|./gi, (m, h) => h ? h : m.charCodeAt(0).toString(16).padStart(2, '0'))\n}}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000021",
+      "name": "Catat Voucher Idempotent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1460,
+        -240
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-voucher-baru",
+              "leftValue": "={{ $json.is_duplicate === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000022",
+      "name": "Voucher Baru?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1700,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: $json.status, order_id: $json.order_id, amount: Number($json.amount), payment_ref: $json.payment_ref, replayed: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000023",
+      "name": "Respon 200 Voucher Idempotent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1960,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8080/payments/vouchers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Tentukan Kebijakan D3').first().json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { order_id: $('Tentukan Kebijakan D3').first().json.order_id, amount: Number($('Tentukan Kebijakan D3').first().json.amount) } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000024",
+      "name": "Panggil Payment Voucher",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1960,
+        -340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-MOCK-API-KEY",
+          "name": "Header Auth - Mock API Key"
+        }
+      },
+      "notes": "Memanggil Payment API /payments/vouchers dengan Idempotency-Key yang sama sejak percobaan pertama dan retry 3x."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ops.compensations\nSET status = 'issued', payment_ref = $2, updated_at = now()\nWHERE idempotency_key = $1\nRETURNING comp_id, order_id, amount::bigint AS amount, status, payment_ref;",
+        "options": {
+          "queryReplacement": "={{ [$('Tentukan Kebijakan D3').first().json.idempotency_key, $json.voucher_id].map(v => String(v ?? '').replace(/,/g, '')).join(',') }}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000025",
+      "name": "Update Voucher Issued",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2200,
+        -440
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8080/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: 'push', title: 'Voucher Kompensasi Keterlambatan', text: `Voucher Rp${Number($('Update Voucher Issued').first().json.amount).toLocaleString('id-ID')} (${$('Update Voucher Issued').first().json.payment_ref}) diterbitkan untuk order ${$('Update Voucher Issued').first().json.order_id}.` } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000026",
+      "name": "Notifikasi Pelanggan Voucher",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2440,
+        -440
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-MOCK-API-KEY",
+          "name": "Header Auth - Mock API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"issued\", order_id: $('Update Voucher Issued').first().json.order_id, amount: Number($('Update Voucher Issued').first().json.amount), voucher_id: $('Update Voucher Issued').first().json.payment_ref, replayed: false } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000027",
+      "name": "Respon 200 Voucher Terbit",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2680,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH p AS (\n  SELECT convert_from(decode($1, 'hex'), 'UTF8')::jsonb AS j\n),\nupd AS (\n  UPDATE ops.compensations c\n  SET status = 'failed', updated_at = now()\n  FROM p\n  WHERE c.idempotency_key = p.j->>'idempotency_key'\n  RETURNING c.order_id\n)\nINSERT INTO ops.dead_letter (\n  workflow, node, execution_id, business_key, error_message, payload, attempts, status\n)\nSELECT\n  p.j->>'workflow',\n  'Panggil Payment Voucher',\n  p.j->>'execution_id',\n  p.j->>'order_id',\n  p.j->>'error_message',\n  p.j->'payload',\n  3,\n  'open'\nFROM p\nRETURNING id AS dead_letter_id, business_key, attempts;",
+        "options": {
+          "queryReplacement": "={{\n  encodeURIComponent(JSON.stringify({\n    workflow: $workflow.name,\n    execution_id: String($execution.id),\n    order_id: $('Tentukan Kebijakan D3').first().json.order_id,\n    idempotency_key: $('Tentukan Kebijakan D3').first().json.idempotency_key,\n    error_message: String($input.first()?.json?.error?.message || $input.first()?.json?.message || 'HTTP 503 payment_gateway_unavailable').slice(0, 500),\n    payload: {\n      order_id: $('Tentukan Kebijakan D3').first().json.order_id,\n      amount: $('Tentukan Kebijakan D3').first().json.amount,\n      idempotency_key: $('Tentukan Kebijakan D3').first().json.idempotency_key\n    }\n  })).replace(/%([0-9A-F]{2})|./gi, (m, h) => h ? h : m.charCodeAt(0).toString(16).padStart(2, '0'))\n}}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000028",
+      "name": "Update Voucher Failed & Dead-Letter",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2200,
+        -220
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"gagal\", order_id: $('Tentukan Kebijakan D3').first().json.order_id, error: \"payment_gateway_unavailable\" } }}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000029",
+      "name": "Respon 503 Voucher Gagal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2440,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=[business_key={{ $('Tentukan Kebijakan D3').first().json.order_id }}] Voucher keterlambatan gagal diterbitkan setelah 3 percobaan Payment API untuk order_id={{ $('Tentukan Kebijakan D3').first().json.order_id }} (dead_letter #{{ $('Update Voucher Failed & Dead-Letter').first().json.dead_letter_id }})."
+      },
+      "id": "f4000001-0000-4000-8000-000000000030",
+      "name": "Gagal: Payment Voucher",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2680,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH p AS (\n  SELECT convert_from(decode($1, 'hex'), 'UTF8')::jsonb AS j\n),\nins AS (\n  INSERT INTO ops.refund_actions (order_id, idempotency_key, amount, status, approved_by, note)\n  SELECT\n    p.j->>'order_id',\n    p.j->>'idempotency_key',\n    (p.j->>'amount')::numeric,\n    p.j->>'status',\n    p.j->>'approved_by',\n    p.j->>'note'\n  FROM p\n  ON CONFLICT (idempotency_key) DO NOTHING\n  RETURNING action_id, order_id, idempotency_key, amount::bigint AS amount, status, approved_by, payment_ref, false AS is_duplicate\n)\nSELECT * FROM ins\nUNION ALL\nSELECT r.action_id, r.order_id, r.idempotency_key, r.amount::bigint AS amount, r.status, r.approved_by, r.payment_ref, true AS is_duplicate\nFROM ops.refund_actions r, p\nWHERE r.idempotency_key = p.j->>'idempotency_key'\n  AND NOT EXISTS (SELECT 1 FROM ins)\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{\n  encodeURIComponent(JSON.stringify({\n    order_id: $json.order_id,\n    idempotency_key: $json.idempotency_key,\n    amount: $json.amount,\n    status: $json.initial_status,\n    approved_by: $json.initial_approved_by,\n    note: `Alasan: ${$json.reason_raw}`\n  })).replace(/%([0-9A-F]{2})|./gi, (m, h) => h ? h : m.charCodeAt(0).toString(16).padStart(2, '0'))\n}}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000041",
+      "name": "Catat Usulan Refund Idempotent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1460,
+        440
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-refund-baru",
+              "leftValue": "={{ $json.is_duplicate === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000042",
+      "name": "Usulan Refund Baru?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1700,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: $json.status, order_id: $json.order_id, amount: Number($json.amount), approved_by: $json.approved_by, payment_ref: $json.payment_ref, replayed: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000043",
+      "name": "Respon 200 Refund Idempotent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1960,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-need-approval",
+              "leftValue": "={{ Boolean($('Tentukan Kebijakan D3').first().json.need_approval) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000044",
+      "name": "Perlu Approval Finance?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1960,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"pending_approval\", order_id: $('Tentukan Kebijakan D3').first().json.order_id, amount: $('Tentukan Kebijakan D3').first().json.amount, pesan: \"Menunggu persetujuan Tim Finance via Telegram\" } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000045",
+      "name": "Respon 202 Menunggu Approval",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2220,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "chatId": "[CHAT_ID_FINANCE]",
+        "message": "={{ $('Tentukan Kebijakan D3').first().json.approvalMessage }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "✅ Approve",
+            "disapproveLabel": "❌ Decline"
+          }
+        },
+        "chatApproval": true,
+        "postDecisionBehavior": "showOutcome",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000046",
+      "name": "Minta Approval Finance",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2460,
+        240
+      ],
+      "webhookId": "f4000001-0000-4000-8000-000000000902",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "telegramApi": {
+          "id": "GANTI-ID-TELEGRAM-BOT",
+          "name": "Telegram Bot - H8Mart Assistant"
+        }
+      },
+      "notes": "Mengirim permintaan approval ke grup H8Mart Tim Finance dengan Approve Within Chat aktif (bebas karakter _ dan *)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-disetujui-finance",
+              "leftValue": "={{ Boolean($json.data?.approved === true || $json.approved === true || $json.query?.decision === 'approve') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000047",
+      "name": "Disetujui Finance?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2720,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ops.refund_actions\nSET status = 'rejected',\n    approved_by = 'finance-telegram',\n    updated_at = now()\nWHERE idempotency_key = $1 AND status = 'pending_approval'\nRETURNING action_id, order_id, amount::bigint AS amount, status, approved_by;",
+        "options": {
+          "queryReplacement": "={{ String($('Tentukan Kebijakan D3').first().json.idempotency_key).replace(/,/g, '') }}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000048",
+      "name": "Tandai Refund Ditolak",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3020,
+        700
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8080/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: 'ops-approval', title: 'Refund Ditolak Finance', text: `Refund order ${$('Tentukan Kebijakan D3').first().json.order_id} (${$('Tentukan Kebijakan D3').first().json.formatted_rupiah}) ditolak oleh Tim Finance.` } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000049",
+      "name": "Notifikasi Refund Ditolak",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3260,
+        700
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-MOCK-API-KEY",
+          "name": "Header Auth - Mock API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8080/payments/refunds",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Tentukan Kebijakan D3').first().json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { order_id: $('Tentukan Kebijakan D3').first().json.order_id, amount: Number($('Tentukan Kebijakan D3').first().json.amount) } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000050",
+      "name": "Panggil Payment Refund",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3020,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-MOCK-API-KEY",
+          "name": "Header Auth - Mock API Key"
+        }
+      },
+      "notes": "Memanggil Payment API /payments/refunds dengan Idempotency-Key yang sama sejak percobaan pertama dan retry 3x."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ops.refund_actions\nSET status = 'refunded',\n    approved_by = COALESCE(approved_by, 'finance-telegram'),\n    payment_ref = $2,\n    updated_at = now()\nWHERE idempotency_key = $1\nRETURNING action_id, order_id, amount::bigint AS amount, status, approved_by, payment_ref;",
+        "options": {
+          "queryReplacement": "={{ [$('Tentukan Kebijakan D3').first().json.idempotency_key, $json.refund_id].map(v => String(v ?? '').replace(/,/g, '')).join(',') }}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000051",
+      "name": "Catat Refund Selesai",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3260,
+        300
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8080/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { channel: 'push', title: 'Refund Berhasil Diproses', text: `Refund ${$('Tentukan Kebijakan D3').first().json.formatted_rupiah} untuk order ${$('Catat Refund Selesai').first().json.order_id} telah dicairkan (${$('Catat Refund Selesai').first().json.payment_ref}).` } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000052",
+      "name": "Notifikasi Pelanggan Refund",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3500,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GANTI-ID-MOCK-API-KEY",
+          "name": "Header Auth - Mock API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-belum-respon-ok",
+              "leftValue": "={{ $('Tentukan Kebijakan D3').first().json.need_approval === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000053",
+      "name": "Belum Respon Webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3740,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"refunded\", order_id: $('Catat Refund Selesai').first().json.order_id, amount: Number($('Catat Refund Selesai').first().json.amount), approved_by: $('Catat Refund Selesai').first().json.approved_by, refund_id: $('Catat Refund Selesai').first().json.payment_ref, replayed: false } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000054",
+      "name": "Respon 200 Refund Otomatis",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH p AS (\n  SELECT convert_from(decode($1, 'hex'), 'UTF8')::jsonb AS j\n),\nupd AS (\n  UPDATE ops.refund_actions r\n  SET status = 'failed',\n      approved_by = COALESCE(r.approved_by, 'finance-telegram'),\n      updated_at = now()\n  FROM p\n  WHERE r.idempotency_key = p.j->>'idempotency_key'\n  RETURNING r.action_id, r.order_id\n)\nINSERT INTO ops.dead_letter (\n  workflow, node, execution_id, business_key, error_message, payload, attempts, status\n)\nSELECT\n  p.j->>'workflow',\n  'Panggil Payment Refund',\n  p.j->>'execution_id',\n  p.j->>'order_id',\n  p.j->>'error_message',\n  p.j->'payload',\n  3,\n  'open'\nFROM p\nRETURNING id AS dead_letter_id, business_key, attempts;",
+        "options": {
+          "queryReplacement": "={{\n  encodeURIComponent(JSON.stringify({\n    workflow: $workflow.name,\n    execution_id: String($execution.id),\n    order_id: $('Tentukan Kebijakan D3').first().json.order_id,\n    idempotency_key: $('Tentukan Kebijakan D3').first().json.idempotency_key,\n    error_message: String($input.first()?.json?.error?.message || $input.first()?.json?.message || $('Panggil Payment Refund').first(1)?.json?.error?.message || 'HTTP 503 payment_gateway_unavailable').slice(0, 500),\n    payload: {\n      order_id: $('Tentukan Kebijakan D3').first().json.order_id,\n      amount: $('Tentukan Kebijakan D3').first().json.amount,\n      idempotency_key: $('Tentukan Kebijakan D3').first().json.idempotency_key\n    }\n  })).replace(/%([0-9A-F]{2})|./gi, (m, h) => h ? h : m.charCodeAt(0).toString(16).padStart(2, '0'))\n}}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000055",
+      "name": "Tandai Refund Gagal & Catat Dead-Letter",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3260,
+        500
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "GANTI-ID-PG-OPS-WRITER",
+          "name": "Postgres H8Mart - ops_writer"
+        }
+      },
+      "notes": "Atomik update status failed + insert ops.dead_letter langsung di output(1) agar aman dari jebakan .first() pada cabang error."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c-belum-respon-err",
+              "leftValue": "={{ $('Tentukan Kebijakan D3').first().json.need_approval === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f4000001-0000-4000-8000-000000000056",
+      "name": "Belum Respon Webhook? (Err)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3500,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"gagal\", order_id: $('Tentukan Kebijakan D3').first().json.order_id, error: $('Tandai Refund Gagal & Catat Dead-Letter').isExecuted ? \"payment_gateway_unavailable\" : \"database_error\" } }}",
+        "options": {
+          "responseCode": "={{ $('Tandai Refund Gagal & Catat Dead-Letter').isExecuted ? 503 : 500 }}"
+        }
+      },
+      "id": "f4000001-0000-4000-8000-000000000057",
+      "name": "Respon 503 Payment Gagal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3740,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=[business_key={{ $('Tentukan Kebijakan D3').first().json.order_id }}] Refund gagal untuk order_id={{ $('Tentukan Kebijakan D3').first().json.order_id }} (Rp{{ $('Tentukan Kebijakan D3').first().json.amount }}, dead_letter #{{ $('Tandai Refund Gagal & Catat Dead-Letter').isExecuted ? ($('Tandai Refund Gagal & Catat Dead-Letter').first().json.dead_letter_id ?? '-') : 'N/A' }})."
+      },
+      "id": "f4000001-0000-4000-8000-000000000058",
+      "name": "Gagal: Payment",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3980,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=[business_key={{ $('Tentukan Kebijakan D3').first().json.order_id }}] Gagal mengirim permintaan approval Telegram untuk order_id={{ $('Tentukan Kebijakan D3').first().json.order_id }}: {{ $json.error?.message || $json.message || 'Telegram error' }}"
+      },
+      "id": "f4000001-0000-4000-8000-000000000059",
+      "name": "Gagal: Telegram Approval",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2720,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Event Masuk": {
+      "main": [
+        [
+          {
+            "node": "Validasi Awal Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi Awal Payload": {
+      "main": [
+        [
+          {
+            "node": "Payload Event Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload Event Valid?": {
+      "main": [
+        [
+          {
+            "node": "Ambil Data Order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 422 Event Tidak Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Data Order": {
+      "main": [
+        [
+          {
+            "node": "Tentukan Kebijakan D3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 500 Gagal Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respon 500 Gagal Database": {
+      "main": [
+        [
+          {
+            "node": "Gagal: Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tentukan Kebijakan D3": {
+      "main": [
+        [
+          {
+            "node": "Routing Kebijakan D3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Routing Kebijakan D3": {
+      "main": [
+        [
+          {
+            "node": "Respon 404 Order Tidak Ada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 200 Belum Dibayar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Catat Voucher Idempotent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Catat Usulan Refund Idempotent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 422 Event Tidak Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat Voucher Idempotent": {
+      "main": [
+        [
+          {
+            "node": "Voucher Baru?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 500 Gagal Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Voucher Baru?": {
+      "main": [
+        [
+          {
+            "node": "Panggil Payment Voucher",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 200 Voucher Idempotent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Panggil Payment Voucher": {
+      "main": [
+        [
+          {
+            "node": "Update Voucher Issued",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Voucher Failed & Dead-Letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Voucher Issued": {
+      "main": [
+        [
+          {
+            "node": "Notifikasi Pelanggan Voucher",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 500 Gagal Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notifikasi Pelanggan Voucher": {
+      "main": [
+        [
+          {
+            "node": "Respon 200 Voucher Terbit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Voucher Failed & Dead-Letter": {
+      "main": [
+        [
+          {
+            "node": "Respon 503 Voucher Gagal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respon 503 Voucher Gagal": {
+      "main": [
+        [
+          {
+            "node": "Gagal: Payment Voucher",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat Usulan Refund Idempotent": {
+      "main": [
+        [
+          {
+            "node": "Usulan Refund Baru?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 500 Gagal Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usulan Refund Baru?": {
+      "main": [
+        [
+          {
+            "node": "Perlu Approval Finance?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respon 200 Refund Idempotent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perlu Approval Finance?": {
+      "main": [
+        [
+          {
+            "node": "Respon 202 Menunggu Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Panggil Payment Refund",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respon 202 Menunggu Approval": {
+      "main": [
+        [
+          {
+            "node": "Minta Approval Finance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Minta Approval Finance": {
+      "main": [
+        [
+          {
+            "node": "Disetujui Finance?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gagal: Telegram Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Disetujui Finance?": {
+      "main": [
+        [
+          {
+            "node": "Panggil Payment Refund",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tandai Refund Ditolak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tandai Refund Ditolak": {
+      "main": [
+        [
+          {
+            "node": "Notifikasi Refund Ditolak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Panggil Payment Refund": {
+      "main": [
+        [
+          {
+            "node": "Catat Refund Selesai",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tandai Refund Gagal & Catat Dead-Letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat Refund Selesai": {
+      "main": [
+        [
+          {
+            "node": "Notifikasi Pelanggan Refund",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Belum Respon Webhook? (Err)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notifikasi Pelanggan Refund": {
+      "main": [
+        [
+          {
+            "node": "Belum Respon Webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Belum Respon Webhook?": {
+      "main": [
+        [
+          {
+            "node": "Respon 200 Refund Otomatis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Tandai Refund Gagal & Catat Dead-Letter": {
+      "main": [
+        [
+          {
+            "node": "Belum Respon Webhook? (Err)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Belum Respon Webhook? (Err)": {
+      "main": [
+        [
+          {
+            "node": "Respon 503 Payment Gagal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gagal: Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respon 503 Payment Gagal": {
+      "main": [
+        [
+          {
+            "node": "Gagal: Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "errorWorkflow": "GANTI-ID-WF5",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

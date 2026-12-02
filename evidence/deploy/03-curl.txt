@@ -1,0 +1,9 @@
+# Deploy Evidence 03 - Verifikasi `curl` Production URL & Blokir `/mcp/*` (`403`)
+
+**Status Saat Ini (2026-12-02):** **AWAITING VPS DEPLOYMENT (`HITL-6`)**
+
+Instance VPS HTTPS (`https://[DOMAIN_DUCKDNS]`) belum dideploy pada tahap Wave 4 lokal ini. Setelah VPS (`compose.yaml` + `compose.vps.yaml` + `Caddyfile`) aktif dan kelima workflow di-Publish di VPS, jalankan perintah berikut dari **luar jaringan VPS** (laptop) dan tempelkan output aktualnya di sini (sensor nilai `X-H8Mart-Token` menjadi `<TOKEN_PENILAIAN_DISENSOR>`):
+
+1. `curl -i -X POST https://[DOMAIN_DUCKDNS]/webhook/h8mart-order -H "X-H8Mart-Token: <TOKEN_PENILAIAN_DISENSOR>" -H "Content-Type: application/json" -d @fixtures/event-order-created-ok.json` (harapan: HTTP `200`)
+2. `curl -i -X POST https://[DOMAIN_DUCKDNS]/webhook/h8mart-assistant -H "X-H8Mart-Token: <TOKEN_PENILAIAN_DISENSOR>" -H "Content-Type: application/json" -d '{"merchant_id":"M003","question":"Berapa order yang masuk dan berapa yang terkirim kemarin?"}'` (harapan: HTTP `200`)
+3. `curl -i https://[DOMAIN_DUCKDNS]/mcp/h8mart-tools` (harapan: HTTP `403 Forbidden` dari `Caddyfile`)

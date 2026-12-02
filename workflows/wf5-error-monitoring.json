@@ -15,8 +15,6 @@
     },
     {
       "parameters": {
-        "mode": "manual",
-        "duplicateItem": false,
         "assignments": {
           "assignments": [
             {
@@ -58,12 +56,11 @@
             {
               "id": "a1000001-0000-4000-8000-000000000007",
               "name": "telegram_html",
-              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `🚨 <b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
+              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `<b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
               "type": "string"
             }
           ]
         },
-        "includeOtherFields": false,
         "options": {}
       },
       "id": "e1000001-0000-4000-8000-000000000002",
@@ -78,8 +75,6 @@
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "sendMessage",
         "chatId": "[CHAT_ID_OPS]",
         "text": "={{ $('Susun Konteks Alert Ops').item.json.telegram_html }}",
         "additionalFields": {
@@ -99,14 +94,15 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "webhookId": "397bbd89-7f72-4d01-9352-5088769c21b2",
       "onError": "continueErrorOutput",
+      "notes": "Mengirim alert HTML ke grup H8Mart Tim Ops; jika gagal setelah 3x retry, tetap diteruskan via output error ke Notification API.",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
           "name": "Telegram Bot - H8Mart Assistant"
         }
-      },
-      "notes": "Mengirim alert HTML ke grup H8Mart Tim Ops; jika gagal setelah 3x retry, tetap diteruskan via output error ke Notification API."
+      }
     },
     {
       "parameters": {
@@ -115,7 +111,6 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
-        "contentType": "json",
         "specifyBody": "json",
         "jsonBody": "={{\n  (() => {\n    const ctx = $('Susun Konteks Alert Ops').item.json;\n    const tgErr = $json?.error ? ' [TELEGRAM_GAGAL]' : '';\n    const tgDetail = $json?.error?.message ? ` | Telegram error: ${String($json.error.message).slice(0, 120)}` : '';\n    return {\n      channel: 'ops-alerts',\n      title: `[ERROR]${tgErr} H8Mart · ${ctx.workflow_name} (${ctx.failed_node})`,\n      text: `Waktu: ${ctx.waktu_wib} | Business Key: ${ctx.business_key} | Pesan: ${ctx.safe_error_message} | Detail: ${ctx.execution_url}${tgDetail}`\n    };\n  })()\n}}",
         "options": {
@@ -134,13 +129,13 @@
       "maxTries": 2,
       "waitBetweenTries": 1000,
       "onError": "continueRegularOutput",
+      "notes": "Mencatat jejak alert ke Mock Notification API (ops-alerts) sekaligus menjadi kanal fallback bila pengiriman Telegram gagal.",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      },
-      "notes": "Mencatat jejak alert ke Mock Notification API (ops-alerts) sekaligus menjadi kanal fallback bila pengiriman Telegram gagal."
+      }
     },
     {
       "parameters": {
@@ -224,7 +219,6 @@
     "saveDataSuccessExecution": "all",
     "callerPolicy": "workflowsFromSameOwner"
   },
-  "pinData": {},
   "staticData": null,
   "tags": [],
   "meta": {

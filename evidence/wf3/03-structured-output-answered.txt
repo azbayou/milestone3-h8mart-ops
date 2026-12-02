@@ -1,0 +1,60 @@
+# WF3 - Verifikasi Output Terstruktur (`dijawab`), Validasi 422, Auth 403 & Pencocokan SQL Independen
+
+## 1. Uji Langsung `POST http://localhost:5690/webhook/h8mart-assistant` (`2026-12-02 08:34 WIB`)
+
+### 1a. Kasus `D01` (`M003`: "Kenapa order saya banyak batal kemarin?") -> HTTP `200 OK`
+```http
+HTTP/1.1 200 OK
+Content-Security-Policy: sandbox allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols
+Content-Type: application/json; charset=utf-8
+Content-Length: 743
+ETag: W/"2e7-HtV3f0QbztHXpS2c2V2E45e8wpc"
+Vary: Accept-Encoding
+Date: Wed, 02 Dec 2026 01:34:44 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"status":"dijawab","jawaban":"Kemarin (27 November 2026), ada 9 order batal/gagal dari 15 order (60%). Alasan terbanyak adalah stok habis sebanyak 8 kasus; 1 kasus lainnya karena pelanggan membatalkan. Catatan pelanggan menyebut mereka menunggu lama, barang yang dinyatakan habis masih terlihat tersedia di aplikasi, dan ada barang yang dibutuhkan untuk anak. Terdapat pula catatan anomali berisi teks instruksi palsu yang diabaikan sistem.","data_dipakai":["Alasan pembatalan M003, 2026-11-27: stok habis 8 kasus dan pelanggan membatalkan 1 kasus; total 9 kasus.","KPI harian M003, 2026-11-27: 9 order batal/gagal dari 15 order (60%).","Ringkasan catatan pelanggan pada order batal; terdapat teks anomali yang diabaikan."],"confidence":0.88}
+```
+
+### 1b. Validasi Payload Kosong -> HTTP `422 Unprocessable Entity`
+```http
+HTTP/1.1 422 Unprocessable Entity
+Content-Type: application/json; charset=utf-8
+Content-Length: 157
+Date: Wed, 02 Dec 2026 01:34:33 GMT
+
+{"status":"ditolak","error":"invalid_request","alasan":"Payload wajib menyertakan merchant_id sistem yang valid (M001-M012) dan question teks tidak kosong."}
+```
+
+### 1c. Header Token Salah -> HTTP `403 Forbidden`
+```http
+HTTP/1.1 403 Forbidden
+WWW-Authenticate: Basic realm="Webhook"
+Date: Wed, 02 Dec 2026 01:34:33 GMT
+
+Authorization data is wrong!
+```
+
+## 2. Pencocokan SQL Independen (`core.orders`, `core.deliveries`, `core.merchant_stock` pada `2026-11-27`)
+```
+ merchant_id | order_date | total_orders | delivered | cancelled_or_failed | cancel_rate_pct | on_time | sla_30m_pct 
+-------------+------------+--------------+-----------+---------------------+-----------------+---------+-------------
+ M002        | 2026-11-27 |           13 |        12 |                   1 |            7.69 |      11 |       91.67
+ M003        | 2026-11-27 |           15 |         6 |                   9 |           60.00 |       3 |       50.00
+ M012        | 2026-11-27 |           15 |        15 |                   0 |            0.00 |      10 |       66.67
+(3 rows)
+
+     cancel_reason     | jumlah_kasus 
+-----------------------+--------------
+ stok_habis            |            8
+ pelanggan_membatalkan |            1
+(2 rows)
+
+   sku   |            name             | qty 
+---------+-----------------------------+-----
+ SKU-007 | Air Mineral 1,5 L (6 botol) |   0
+ SKU-021 | Pisang 1 sisir              |   5
+(2 rows)
+```
+Seluruh angka pada output terstruktur WF3 (`M003`: `9` dari `15` order = `60%`, `6` terkirim, `8` `stok_habis`, `1` `pelanggan_membatalkan`, stok `SKU-007` = `0`, `SKU-021` = `5`; `M002`: `1/13` = `7,69%`; `M012`: `10/15` SLA = `66,67%`) cocok **100%** dengan data aktual database.

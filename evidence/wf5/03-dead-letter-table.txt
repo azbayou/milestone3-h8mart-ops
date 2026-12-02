@@ -1,0 +1,29 @@
+# S3, R1 (dan slot C7) - Verifikasi Tabel `ops.dead_letter` & Error Workflow `WF5`
+
+## 1. Catatan `M009` di `ops.dead_letter` (`Exec #289–#294`, Diverifikasi `2026-12-02 09:28 WIB`)
+```sql
+SELECT id, workflow, node, execution_id, business_key, attempts, status,
+       left(error_message, 65) AS error_message, created_at
+FROM ops.dead_letter
+WHERE business_key = 'M009' AND error_message NOT LIKE 'Header name%'
+ORDER BY id DESC LIMIT 5;
+```
+```
+ id  |            workflow             |          node           | execution_id | business_key | attempts | status |                           error_message                           |          created_at           
+-----+---------------------------------+-------------------------+--------------+--------------+----------+--------+-------------------------------------------------------------------+-------------------------------
+ 180 | WF1 - Stock Sync & Order Intake | Ambil Stok Merchant API | 294          | M009         |        3 | open   | 500 - "{\"error\":\"internal_error\",\"hint\":\"merchant M009 sel | 2026-12-02 09:25:46.946006+07
+ 179 | WF1 - Stock Sync & Order Intake | Ambil Stok Merchant API | 293          | M009         |        3 | open   | 500 - "{\"error\":\"internal_error\",\"hint\":\"merchant M009 sel | 2026-12-02 09:25:21.989403+07
+ 178 | WF1 - Stock Sync & Order Intake | Ambil Stok Merchant API | 291          | M009         |        3 | open   | 500 - "{\"error\":\"internal_error\",\"hint\":\"merchant M009 sel | 2026-12-02 09:24:36.164529+07
+ 177 | WF1 - Stock Sync & Order Intake | Ambil Stok Merchant API | 290          | M009         |        3 | open   | 500 - "{\"error\":\"internal_error\",\"hint\":\"merchant M009 sel | 2026-12-02 09:24:11.633131+07
+ 176 | WF1 - Stock Sync & Order Intake | Ambil Stok Merchant API | 289          | M009         |        3 | open   | 500 - "{\"error\":\"internal_error\",\"hint\":\"merchant M009 sel | 2026-12-02 09:23:35.663381+07
+(5 rows)
+```
+- `business_key = 'M009'`, `attempts = 3`, `status = 'open'`.
+- Pada `Exec #288`, `Alert Merchant Gagal` mengirim `POST /notify` (`channel: "ops-alerts"`, ID `1`) dan `Alert Merchant Gagal via Telegram` (`ok: true`, `message_id: 298`) ke grup `H8Mart Tim Ops` (`[CHAT_ID_OPS]`); 11 merchant lain tetap tersinkron (`188` baris).
+
+## 2. Verifikasi Eksekusi Pusat `WF5 · Error Workflow dan Monitoring` (`Exec #292` & `Exec #227`)
+- **`Exec #292` (`2026-12-02`, pasca-fix `X-Api-Key`):** Dipicu otomatis oleh `Error Trigger` saat `WF1` berhenti pada `Exec #291` (`Gagal: Sinkron 0 Baris`, `business_key=stock-sync-0-rows`). `WF5` berstatus `success`, mengirim `Kirim Alert Telegram Ops` (`ok: true`) dan mencatat `Catat Jejak Alert Notification API` ke `/notify` (`channel: "ops-alerts"`, ID `5`).
+- **`Exec #227` (`2026-12-01`):** Dipicu otomatis oleh `Error Trigger` saat `WF1` berhenti pada `Exec #226` (`Gagal: Digest Kosong`, `business_key=2099-01-01`). `Kirim Alert Telegram Ops` sukses (`ok: true`, `message_id: 147`) dengan `execution_url` terformat HTML aman.
+
+## 3. Status Slot `C7` (`HM-SP-099`)
+- **AWAITING HUMAN HITL (`HITL-5` di VPS HTTPS):** Pengiriman `fixtures/event-order-failed-payment-down.json` (`HM-SP-099`, `Rp368.000`) dan klik **Approve** Finance di grup Telegram akan menghasilkan 3x `503`, `ops.refund_actions.status = 'failed'`, baris `ops.dead_letter` (`business_key = 'HM-SP-099'`, `attempts = 3`), serta alert `WF5`.
