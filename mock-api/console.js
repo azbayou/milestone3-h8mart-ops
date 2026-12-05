@@ -7,12 +7,111 @@
 //   - Tidak ada endpoint yang menampilkan environment, MOCK_API_KEY, atau password.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PGREST = (process.env.CONSOLE_POSTGREST_URL || 'http://postgrest:3000').replace(/\/$/, '');
 const FIXTURES = process.env.CONSOLE_FIXTURES_DIR || '/fixtures';
 const DEFAULT_N8N = process.env.CONSOLE_N8N_URL || 'http://n8n:5678';
 const HTML = path.join(__dirname, 'console.html');
-const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+
+const AUTH_TOKEN = (process.env.CONSOLE_AUTH_TOKEN || '').trim();
+const SESSION_TTL = Math.max(60, Number(process.env.CONSOLE_SESSION_TTL_SEC) || 86400);
+const FORCE_SECURE_COOKIE = process.env.CONSOLE_COOKIE_SECURE === 'true' || process.env.CONSOLE_COOKIE_SECURE === '1';
+const COOKIE_NAME = 'h8mart_console_session';
+const SIGN_KEY = AUTH_TOKEN ? crypto.createHash('sha256').update('h8mart-console-session:' + AUTH_TOKEN).digest() : null;
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map();
+
+const json = (res, code, obj, extraHeaders = {}) => {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders });
+  res.end(JSON.stringify(obj));
+};
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function signSession(exp) {
+  const payload = String(exp);
+  const sig = crypto.createHmac('sha256', SIGN_KEY).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySession(val) {
+  if (!SIGN_KEY || typeof val !== 'string') return false;
+  const parts = val.split('.');
+  if (parts.length !== 2) return false;
+  const exp = Number(parts[0]);
+  if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return false;
+  return safeEqual(val, signSession(exp));
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie;
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch (e) { out[k] = v; }
+  }
+  return out;
+}
+
+const isHttps = (req) => FORCE_SECURE_COOKIE || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+
+const buildCookie = (val, maxAge, secure) =>
+  `${COOKIE_NAME}=${encodeURIComponent(val)}; Path=/console; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+
+function isAuthenticated(req) {
+  if (!AUTH_TOKEN) return true;
+  const auth = String(req.headers.authorization || '');
+  const m = auth.match(/^Bearer\s+(.+)$/i);
+  if (m && safeEqual(m[1].trim(), AUTH_TOKEN)) return true;
+  const cookies = parseCookies(req);
+  return verifySession(cookies[COOKIE_NAME]);
+}
+
+function clientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function pruneAttempts(now) {
+  if (loginAttempts.size <= 500) return;
+  for (const [k, v] of loginAttempts.entries()) {
+    if (now - v.firstAt >= LOGIN_WINDOW_MS) loginAttempts.delete(k);
+  }
+}
+
+function checkRateLimit(ip, now) {
+  const entry = loginAttempts.get(ip);
+  if (!entry) return { blocked: false };
+  if (now - entry.firstAt >= LOGIN_WINDOW_MS) {
+    loginAttempts.delete(ip);
+    return { blocked: false };
+  }
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+    return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((entry.firstAt + LOGIN_WINDOW_MS - now) / 1000)) };
+  }
+  return { blocked: false };
+}
+
+function recordFailedAttempt(ip, now) {
+  pruneAttempts(now);
+  const entry = loginAttempts.get(ip);
+  if (!entry || now - entry.firstAt >= LOGIN_WINDOW_MS) {
+    loginAttempts.set(ip, { count: 1, firstAt: now });
+  } else {
+    entry.count += 1;
+  }
+}
 
 // Dataset yang boleh dibaca: schema, tabel, query PostgREST tetap.
 const DATASETS = {
@@ -94,7 +193,35 @@ module.exports = async function consoleHandler(req, res, url, body, mockState) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(fs.readFileSync(HTML));
   }
-  if (p === '/console/api/config' && req.method === 'GET') return json(res, 200, { defaultN8nUrl: DEFAULT_N8N, datasets: Object.keys(DATASETS) });
+  if (p === '/console/api/auth/status' && req.method === 'GET') {
+    return json(res, 200, { authEnabled: Boolean(AUTH_TOKEN), authenticated: isAuthenticated(req) });
+  }
+  if (p === '/console/api/login' && req.method === 'POST') {
+    if (!AUTH_TOKEN) return json(res, 200, { ok: true, authEnabled: false });
+    const now = Date.now();
+    const ip = clientIp(req);
+    const rl = checkRateLimit(ip, now);
+    if (rl.blocked) return json(res, 429, { error: 'terlalu_banyak_percobaan', retry_after_sec: rl.retryAfterSec }, { 'Retry-After': String(rl.retryAfterSec) });
+    let input;
+    try { input = JSON.parse(body || '{}'); } catch (e) { return json(res, 400, { error: 'invalid_json' }); }
+    const provided = typeof input.token === 'string' ? input.token : (typeof input.password === 'string' ? input.password : '');
+    if (!provided || !safeEqual(provided.trim(), AUTH_TOKEN)) {
+      recordFailedAttempt(ip, now);
+      return json(res, 401, { error: 'token_salah' });
+    }
+    loginAttempts.delete(ip);
+    const exp = Math.floor(now / 1000) + SESSION_TTL;
+    return json(res, 200, { ok: true, expires_in: SESSION_TTL }, { 'Set-Cookie': buildCookie(signSession(exp), SESSION_TTL, isHttps(req)) });
+  }
+  if (p === '/console/api/logout' && req.method === 'POST') {
+    return json(res, 200, { ok: true }, { 'Set-Cookie': buildCookie('', 0, isHttps(req)) });
+  }
+
+  if (!isAuthenticated(req)) {
+    return json(res, 401, { error: 'unauthorized', hint: 'login dulu di /console atau kirim header Authorization: Bearer <token>' }, { 'WWW-Authenticate': 'Bearer realm="H8Mart Console"' });
+  }
+
+  if (p === '/console/api/config' && req.method === 'GET') return json(res, 200, { defaultN8nUrl: DEFAULT_N8N, datasets: Object.keys(DATASETS), authEnabled: Boolean(AUTH_TOKEN) });
   let m;
   if (req.method === 'GET' && (m = p.match(/^\/console\/api\/db\/([a-z_]+)$/))) { const r = await readDb(m[1], url); return json(res, r.code, r.body); }
   if (req.method === 'GET' && p === '/console/api/mock') return json(res, 200, mockState());
@@ -102,7 +229,7 @@ module.exports = async function consoleHandler(req, res, url, body, mockState) {
   if (req.method === 'GET' && (m = p.match(/^\/console\/api\/fixtures\/([a-z0-9-]+)$/))) {
     const t = readFixture(m[1]);
     if (t === null) return json(res, 404, { error: 'fixture_tidak_ada' });
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(t);
   }
   if (req.method === 'POST' && p === '/console/api/fire') {

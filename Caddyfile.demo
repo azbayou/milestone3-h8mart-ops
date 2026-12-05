@@ -1,0 +1,38 @@
+# Caddy override opsional untuk mode demo (tanpa SSH tunnel):
+# mempublikasikan n8n (tetap memblokir /mcp*), Uptime Kuma (KUMA_DOMAIN), dan H8Mart Console (CONSOLE_DOMAIN).
+# Subdomain Console hanya mengizinkan / (redirect ke /console) dan /console*; endpoint internal mock-api diblokir 403.
+{
+	email {$SSL_EMAIL}
+}
+
+{$DOMAIN_NAME} {
+	@mcp path /mcp/* /mcp-test/* /mcp-server/*
+	handle @mcp {
+		respond "MCP hanya untuk workflow internal" 403
+	}
+	handle {
+		reverse_proxy n8n:5678 {
+			flush_interval -1
+		}
+	}
+}
+
+{$KUMA_DOMAIN} {
+	reverse_proxy uptime-kuma:3001 {
+		flush_interval -1
+	}
+}
+
+{$CONSOLE_DOMAIN} {
+	@root path /
+	handle @root {
+		redir * /console 302
+	}
+	@console path /console /console/*
+	handle @console {
+		reverse_proxy mock-api:8080
+	}
+	handle {
+		respond "Hanya endpoint H8Mart Console yang diizinkan" 403
+	}
+}

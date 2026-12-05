@@ -1,6 +1,5 @@
 {
   "name": "WF1 - Stock Sync & Order Intake",
-  "description": "Mengelola sinkronisasi stok merchant setiap 15 menit (Jalur A), webhook order masuk idempoten dengan validasi stok (Jalur B), serta digest KPI harian pukul 07:00 WIB lewat MCP WF2 (Jalur C).",
   "nodes": [
     {
       "parameters": {
@@ -11,12 +10,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        224,
-        0
+        3152,
+        480
       ],
-      "id": "cf3142c9-5d23-4dda-ab2c-959f4c90c87a",
+      "id": "dca4b5c5-38cd-4807-abea-483d128a4e31",
       "name": "Ambil Daftar Merchant",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -38,11 +40,12 @@
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        0,
-        0
+        2928,
+        480
       ],
-      "id": "497d0b88-b658-4787-872a-5fca980186af",
-      "name": "Jadwal Sinkron 15 Menit"
+      "id": "17b713da-ca20-4239-8a85-48480e4f0ef2",
+      "name": "Jadwal Sinkron 15 Menit",
+      "disabled": true
     },
     {
       "parameters": {
@@ -54,21 +57,21 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        672,
-        208
+        3600,
+        688
       ],
-      "id": "725f7881-3c39-4520-8ded-95555407cfbc",
+      "id": "cbe23ba2-d057-41f1-9ceb-44bae0aa722a",
       "name": "Ambil Stok Merchan API",
       "retryOnFail": true,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput",
       "maxTries": 3,
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -84,19 +87,19 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1152,
-        224
+        4080,
+        704
       ],
-      "id": "f71a350f-a2bc-4112-bdef-baccbf012cf7",
+      "id": "24b54430-adb5-4dad-a067-10d4939ec176",
       "name": "Alert Merchant Gagal",
       "retryOnFail": true,
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -105,10 +108,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        0,
-        544
+        2928,
+        1024
       ],
-      "id": "1c68b74f-f7ef-4eff-9f9a-f58b76e0e609",
+      "id": "3a416ab2-affa-406f-8848-f01278a4a6ca",
       "name": "Normalisasi Stok"
     },
     {
@@ -148,10 +151,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        224,
-        544
+        3152,
+        1024
       ],
-      "id": "788ce704-58b3-4d27-b7b3-1960d0a0b26a",
+      "id": "83a8d403-0ff4-4dd0-bcbb-214a6fc5acec",
       "name": "Ada baris stok?"
     },
     {
@@ -163,12 +166,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        448,
-        416
+        3376,
+        896
       ],
-      "id": "54ac28d9-f96c-4bf5-a520-26a605f17f91",
+      "id": "58177c67-eed8-494c-979e-6366650752a0",
       "name": "Ambil Katalog Produk",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -194,10 +200,10 @@
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3.2,
       "position": [
-        672,
-        544
+        3600,
+        1024
       ],
-      "id": "578d17ab-3ad2-4bb0-9009-2f2f5031ba19",
+      "id": "8b718813-624e-4bc1-af1d-1766eeca965b",
       "name": "Gabungkan Katalog"
     },
     {
@@ -211,12 +217,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        1344,
-        544
+        4272,
+        1024
       ],
-      "id": "fca9239c-03df-4657-ad0c-0a7b0cc0f6fa",
+      "id": "824722e0-7a11-4d41-82f9-4e64213b9e16",
       "name": "Upsert Stok",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -231,10 +240,10 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        448,
-        752
+        3376,
+        1232
       ],
-      "id": "f7602f02-273d-4c81-9517-a3df193f769f",
+      "id": "cecb1aad-e8ad-4d67-afde-b2d3915aeed5",
       "name": "Gagal: Sinkron 0 Baris"
     },
     {
@@ -248,12 +257,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        -16,
-        1024
+        2912,
+        1504
       ],
-      "id": "e4922491-a310-4abb-a23c-c906f021505c",
+      "id": "f26729a1-9d79-46eb-9304-e9652acb3f32",
       "name": "Catat Sync Run",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -288,10 +300,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        208,
-        1024
+        3136,
+        1504
       ],
-      "id": "b8044d3c-5f40-4015-8961-aa95bb8a917b",
+      "id": "b2cca593-254a-4806-8a1b-83c8a4b21e3d",
       "name": "Terlalu Lambat?"
     },
     {
@@ -306,22 +318,22 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        432,
-        928
+        3360,
+        1408
       ],
-      "id": "6566b9c2-e2d3-41d4-bbd1-0198f23c3b20",
+      "id": "a358a88f-91a5-4cec-bfdf-fe1b999f2d3e",
       "name": "Alert Pelambatan",
       "webhookId": "95a86365-8b16-41c6-b5be-ca02dfe45fa7",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
           "name": "Telegram Bot - H8Mart Assistant"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -331,10 +343,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        656,
-        1040
+        3584,
+        1520
       ],
-      "id": "12f24f35-2f7e-421b-8057-15fd282ee56e",
+      "id": "c06c6f65-b8da-4301-b5d3-99a501456b5a",
       "name": "Heartbeat Uptime Kuma",
       "retryOnFail": true,
       "onError": "continueRegularOutput"
@@ -366,10 +378,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        912,
-        1024
+        3840,
+        1520
       ],
-      "id": "6f2b7778-33e0-4a9c-98ca-c453e4e3290f",
+      "id": "b9bccc97-4b87-488d-9b55-793bd2a8b101",
       "name": "Ada Produk Habis Baru?",
       "executeOnce": false
     },
@@ -389,21 +401,21 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1152,
-        848
+        4080,
+        1328
       ],
-      "id": "3c09f260-20fc-44ce-9e76-1bfd1160f838",
+      "id": "04293523-d1d2-404b-aff5-47a2bf0d590c",
       "name": "Laporkan Produk Habis",
       "executeOnce": false,
       "retryOnFail": true,
       "maxTries": 2,
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -418,11 +430,12 @@
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        -16,
-        2208
+        2912,
+        2688
       ],
-      "id": "d2b5f014-cfcc-4943-9870-6b2dbe6e4ed7",
-      "name": "Jadwal Digest 07.00 WIB"
+      "id": "9b88b29f-a863-4e54-a87e-722b2940a23f",
+      "name": "Jadwal Digest 07.00 WIB",
+      "disabled": true
     },
     {
       "parameters": {
@@ -433,11 +446,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        -96,
-        2064
+        2832,
+        2544
       ],
       "typeVersion": 1,
-      "id": "5d12677b-28f7-49f2-90c3-01e047fb9622",
+      "id": "61b2e079-2ef1-4539-9dfc-9005ed6c175c",
       "name": "Zona Jalur C - Digest Ops"
     },
     {
@@ -451,12 +464,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        208,
-        2208
+        3136,
+        2688
       ],
-      "id": "612222a8-5ed7-4886-8842-9602f1a272d0",
+      "id": "8c7d4465-3715-43e9-9a3b-cd8cc2fffbd4",
       "name": "Hitung KPI Harian",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -491,10 +507,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        432,
-        2208
+        3360,
+        2688
       ],
-      "id": "61515fd4-9232-4297-8a6f-b88893564ede",
+      "id": "e564ea63-61a0-44bb-8b1a-9dc9b1163aa1",
       "name": "Digest Kosong?"
     },
     {
@@ -504,10 +520,10 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        640,
-        2112
+        3568,
+        2592
       ],
-      "id": "c6371e71-4bbc-484f-9cde-2c93a6030e3b",
+      "id": "4760a37a-e48f-4f4d-b482-25dfec06ae12",
       "name": "Gagal: Digest Kosong"
     },
     {
@@ -527,10 +543,10 @@
       "type": "@n8n/n8n-nodes-langchain.mcpClient",
       "typeVersion": 1.1,
       "position": [
-        656,
-        2304
+        3584,
+        2784
       ],
-      "id": "3ec83763-a763-4dac-8c0e-d65f32f7aab5",
+      "id": "130270ae-81c1-4c2c-8b12-fcb15685eb7a",
       "name": "Alasan Batal Teratas",
       "retryOnFail": true,
       "maxTries": 2,
@@ -543,10 +559,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
-        2304
+        3808,
+        2784
       ],
-      "id": "01fcfdf2-2f79-49b1-a78a-e7dfac2da5ff",
+      "id": "2da0317d-0ca3-484d-9693-6621d20e243e",
       "name": "Tambah Alasan Digest"
     },
     {
@@ -562,10 +578,10 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1104,
-        2304
+        4032,
+        2784
       ],
-      "id": "719b6ea8-ece7-420c-abdc-1239ff46a478",
+      "id": "9ed50998-35bd-40b1-bf2e-2c4127a05ce3",
       "name": "Kirim Digest Telegram",
       "webhookId": "9fc0f1d2-ed1c-4aa1-8101-39c9f89af00d",
       "retryOnFail": true,
@@ -594,21 +610,21 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1328,
-        2304
+        4256,
+        2784
       ],
-      "id": "426160ec-426e-44fc-9c54-e12bc09b277c",
+      "id": "61449dcc-2933-46b0-8387-5bc51dc5bf04",
       "name": "Kirim Digest Notification",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -618,11 +634,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        -96,
-        1232
+        2832,
+        1712
       ],
       "typeVersion": 1,
-      "id": "4e34610a-6b23-4797-b422-77a95a20116e",
+      "id": "68e55714-5a26-45b9-bf0b-ac2316986304",
       "name": "Zona Jalur B - Order Intake"
     },
     {
@@ -636,11 +652,14 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        928,
-        224
+        3856,
+        704
       ],
-      "id": "9e5c2f1c-28cd-4ba3-a166-a0cebcd8f828",
+      "id": "b76478cb-8015-4c4b-883a-4de1c6d50bf3",
       "name": "Catat Dead-Letter Stok",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -657,10 +676,10 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        448,
-        0
+        3376,
+        480
       ],
-      "id": "ea2b88ac-89d5-4304-b516-01c9e67eaf07",
+      "id": "067d51fe-5ef6-4440-a422-d039dcd2eb08",
       "name": "Loop Per Merchant",
       "retryOnFail": true
     },
@@ -673,12 +692,15 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        912,
-        544
+        3840,
+        1024
       ],
-      "id": "4ca3bbd6-5ddb-4e7b-8cf8-a1d40bf1d399",
+      "id": "ac016b1f-e0e2-450c-a5eb-7e2906f448d0",
       "name": "Ambil Stok Lama",
       "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
@@ -693,10 +715,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1136,
-        544
+        4064,
+        1024
       ],
-      "id": "9f27bb0a-2552-4eba-a0ec-fdb490673b42",
+      "id": "43cf527f-da38-448c-b05f-a746496da7eb",
       "name": "Deteksi Produk Habis Baru",
       "executeOnce": true
     },
@@ -709,11 +731,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        848,
-        464
+        3776,
+        944
       ],
       "typeVersion": 1,
-      "id": "73d83df2-2987-4298-973a-c05bd417b992",
+      "id": "60d7cc13-dfcc-4599-85b4-1a18e05c0fc1",
       "name": "Catatan: Deteksi Stok Habis Baru"
     },
     {
@@ -728,20 +750,20 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1152,
-        1008
+        4272,
+        1328
       ],
-      "id": "07251179-915a-4b20-9221-7c2366c7e772",
+      "id": "436542f8-26d7-40f5-850c-c09732da6c90",
       "name": "Laporan Produk Habis via Tele",
       "webhookId": "597dc7e3-ad2c-4c23-abe2-975c51dcf673",
       "retryOnFail": true,
-      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
           "name": "Telegram Bot - H8Mart Assistant"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -752,11 +774,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        -96,
-        -160
+        2832,
+        320
       ],
       "typeVersion": 1,
-      "id": "acb02153-a169-4661-a1fc-e27cdf499ad6",
+      "id": "0e74b41a-c771-427d-af4a-21a6ddcc91d4",
       "name": "Zona Jalur A - Stock Sync"
     },
     {
@@ -771,20 +793,21 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1152,
-        32
+        4080,
+        512
       ],
-      "id": "44284e08-f67b-492a-82fd-c70e2d7e43dc",
+      "id": "93055f03-58bd-4fb6-a2a4-b2d6ff35b337",
       "name": "Alert Merchant Gagal via Telegram",
       "webhookId": "597dc7e3-ad2c-4c23-abe2-975c51dcf673",
       "retryOnFail": true,
-      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
           "name": "Telegram Bot - H8Mart Assistant"
         }
-      }
+      },
+      "disabled": true,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -797,22 +820,22 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        592,
-        1392
+        3520,
+        1872
       ],
-      "id": "65ca4bf7-5e45-4479-a689-622fe0c69d64",
+      "id": "9bb8046a-a3b9-4880-ad9f-31615d09a063",
       "name": "Cek Idempotensi & Stok Order",
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput",
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
           "name": "Postgres H8Mart - ops_writer"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -842,10 +865,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        368,
-        1488
+        3296,
+        1968
       ],
-      "id": "aeb5f738-eae8-48bd-88be-2eb70c3ca6e9",
+      "id": "33a746b3-6970-4468-8cd9-b8a7328ac78a",
       "name": "Event Order Valid?"
     },
     {
@@ -855,10 +878,10 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        176,
-        1488
+        3104,
+        1968
       ],
-      "id": "98ea1621-0af0-490b-bce5-9a1368d1ad19",
+      "id": "396cf904-9f7e-47f0-a0c3-f7dab477c715",
       "name": "Validasi Payload Order",
       "executeOnce": true
     },
@@ -873,10 +896,10 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,
       "position": [
-        -48,
-        1488
+        2880,
+        1968
       ],
-      "id": "022edcc6-c854-4420-9ed5-8fb13b93a8aa",
+      "id": "82be64c8-26d4-4f3c-b2b8-70c7d7e20d82",
       "name": "Webhook Order Masuk",
       "webhookId": "ff245255-62be-4c30-9a75-95349e341cac",
       "executeOnce": false,
@@ -898,10 +921,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1136,
-        1264
+        4064,
+        1744
       ],
-      "id": "4b085d4f-af5d-45bd-8d99-af4717223fcc",
+      "id": "e116b755-05f0-45bd-8fca-b6f73e297f87",
       "name": "Respon 200 Order Idempotent"
     },
     {
@@ -1019,10 +1042,10 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        816,
-        1392
+        3744,
+        1872
       ],
-      "id": "98265a00-826d-44ac-9368-ffb4bb686439",
+      "id": "abf240cf-2c8a-4652-a48a-144dce7c8a4f",
       "name": "Routing Stok Order"
     },
     {
@@ -1036,22 +1059,22 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        1136,
-        1696
+        4064,
+        2176
       ],
-      "id": "92c576ba-a3b6-452c-b994-776e1799e553",
+      "id": "8f8fee50-5c3f-4688-a1b1-aebd48a8db0f",
       "name": "Catat Order",
       "executeOnce": true,
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput",
       "credentials": {
         "postgres": {
           "id": "GANTI-ID-PG-OPS-WRITER",
           "name": "Postgres H8Mart - ops_writer"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -1081,10 +1104,10 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1360,
-        1696
+        4288,
+        2176
       ],
-      "id": "9e212296-8101-409e-829f-674541ad4dab",
+      "id": "e34dedef-de9c-4f00-ada7-6e544290044e",
       "name": "Perlu Peringatan Stok Tipis?"
     },
     {
@@ -1103,19 +1126,19 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1600,
-        1680
+        4528,
+        2160
       ],
-      "id": "569a309b-8f28-4b63-8c98-48cb2526dd99",
+      "id": "e1a230c2-aba2-46bb-a25e-ef18f8f06af8",
       "name": "Kirim Peringatan Stok Tipis",
       "retryOnFail": true,
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1128,10 +1151,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1600,
-        1520
+        4528,
+        2000
       ],
-      "id": "7c978516-6c79-4b08-b6d0-286b16f03322",
+      "id": "c8c30005-023f-4dd9-90e8-36c98dd64211",
       "name": "Respon 200 Stok Menipis"
     },
     {
@@ -1145,10 +1168,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1600,
-        1904
+        4528,
+        2384
       ],
-      "id": "ad56c121-9b12-4674-8afc-fa575382ed09",
+      "id": "1ef7de21-2c78-4ee0-961a-48ee4396f1b1",
       "name": "Respon 200 Diterima"
     },
     {
@@ -1162,10 +1185,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1136,
-        1424
+        4064,
+        1904
       ],
-      "id": "05478df5-e28d-4462-a39a-c0e90f9d51d6",
+      "id": "64f36fb6-0635-4f73-89b1-b85116bb1189",
       "name": "Respon 422 Tidak Valid"
     },
     {
@@ -1179,10 +1202,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        592,
-        1584
+        3520,
+        2064
       ],
-      "id": "7fcc9b03-d17f-4295-bab8-7bb951fd7cbd",
+      "id": "41bc70ee-df53-4464-a152-660af4331d1a",
       "name": "Respon 422 Payload Tidak Valid"
     },
     {
@@ -1196,10 +1219,10 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1136,
-        1552
+        4064,
+        2032
       ],
-      "id": "d1e0d2e7-4239-4d1c-8a79-7ce318d68f11",
+      "id": "f942d9be-63f6-40f9-b3a0-d3f634789ce1",
       "name": "Respon 409 Stok Habis"
     },
     {
@@ -1210,13 +1233,26 @@
           "responseCode": 500
         }
       },
-      "id": "657cb70e-d868-464e-8391-146d944cdabe",
+      "id": "d98a1248-fce2-412f-a69f-2bfbdcb9971d",
       "name": "Respon 500 Gagal Server",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        1136,
-        1872
+        4064,
+        2352
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=[business_key={{ $('Validasi Payload Order').first().json.order_id || 'order-db' }}] Gagal memproses order di database: {{ $json.error?.message || $json.message || 'internal_error' }}"
+      },
+      "id": "5209f6f9-b178-4238-97bd-7c3c1166dca0",
+      "name": "Gagal: Order Database",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        4304,
+        2352
       ]
     }
   ],
@@ -1387,8 +1423,7 @@
             "type": "main",
             "index": 0
           }
-        ],
-        []
+        ]
       ]
     },
     "Jadwal Digest 07.00 WIB": {
@@ -1691,14 +1726,29 @@
           }
         ]
       ]
+    },
+    "Respon 500 Gagal Server": {
+      "main": [
+        [
+          {
+            "node": "Gagal: Order Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
     "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "errorWorkflow": "GANTI-ID-WF5",
     "timezone": "Asia/Jakarta",
     "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all",
-    "errorWorkflow": "GANTI-ID-WF5"
+    "saveDataSuccessExecution": "all"
   },
   "staticData": null,
   "tags": [],

@@ -1,16 +1,15 @@
 {
   "name": "WF5 · Error Workflow dan Monitoring",
-  "description": "Menangkap kegagalan tak tertangani maupun Stop and Error dari WF1-WF4, mengekstrak business_key secara otomatis dengan redaksi data sensitif, lalu mengirim alert HTML ke grup Telegram H8Mart Tim Ops serta mencatat jejak audit dan fallback ke Notification API.",
   "nodes": [
     {
       "parameters": {},
-      "id": "e1000001-0000-4000-8000-000000000001",
+      "id": "82c446ca-b3e2-4d17-b436-c9e434cdac55",
       "name": "Tangkap Error Workflow",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        0,
-        0
+        48,
+        112
       ]
     },
     {
@@ -56,20 +55,20 @@
             {
               "id": "a1000001-0000-4000-8000-000000000007",
               "name": "telegram_html",
-              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `<b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
+              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `  <b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
               "type": "string"
             }
           ]
         },
         "options": {}
       },
-      "id": "e1000001-0000-4000-8000-000000000002",
+      "id": "ec29d462-3eee-4c71-a0e1-ce9cbc820f04",
       "name": "Susun Konteks Alert Ops",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        288,
-        0
+        336,
+        112
       ],
       "notes": "Memakai Edit Fields + IIFE JavaScript agar tetap berjalan walau container task-runners terganggu."
     },
@@ -83,26 +82,26 @@
           "parse_mode": "HTML"
         }
       },
-      "id": "e1000001-0000-4000-8000-000000000003",
+      "id": "74dadd30-b4b7-405a-b79e-ffafdafe10f5",
       "name": "Kirim Alert Telegram Ops",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        592,
-        0
+        640,
+        112
       ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
-      "webhookId": "397bbd89-7f72-4d01-9352-5088769c21b2",
-      "onError": "continueErrorOutput",
-      "notes": "Mengirim alert HTML ke grup H8Mart Tim Ops; jika gagal setelah 3x retry, tetap diteruskan via output error ke Notification API.",
+      "webhookId": "71d32166-160b-4d48-ad74-175051e546ff",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
           "name": "Telegram Bot - H8Mart Assistant"
         }
-      }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Mengirim alert HTML ke grup H8Mart Tim Ops; jika gagal setelah 3x retry, tetap diteruskan via output error ke Notification API."
     },
     {
       "parameters": {
@@ -117,25 +116,25 @@
           "timeout": 10000
         }
       },
-      "id": "e1000001-0000-4000-8000-000000000004",
+      "id": "b811841a-679c-4e95-b2af-04eca468b980",
       "name": "Catat Jejak Alert Notification API",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        912,
-        0
+        960,
+        112
       ],
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput",
-      "notes": "Mencatat jejak alert ke Mock Notification API (ops-alerts) sekaligus menjadi kanal fallback bila pengiriman Telegram gagal.",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Mencatat jejak alert ke Mock Notification API (ops-alerts) sekaligus menjadi kanal fallback bila pengiriman Telegram gagal."
     },
     {
       "parameters": {
@@ -144,13 +143,13 @@
         "width": 496,
         "color": 3
       },
-      "id": "e1000001-0000-4000-8000-000000000005",
+      "id": "5344c5a2-5171-47b6-ac6f-268f7b3dfae5",
       "name": "Catatan: Ekstraksi & Sanitasi Konteks Error",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -48,
-        -112
+        0,
+        0
       ]
     },
     {
@@ -160,13 +159,13 @@
         "width": 544,
         "color": 5
       },
-      "id": "e1000001-0000-4000-8000-000000000006",
+      "id": "b18bb1e2-f7c8-405f-94e2-cbb0906b2980",
       "name": "Catatan: Kanal Alert Tim Ops & Fallback",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        528,
-        -112
+        576,
+        0
       ]
     }
   ],
@@ -214,10 +213,13 @@
   },
   "settings": {
     "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
     "timezone": "Asia/Jakarta",
     "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all",
-    "callerPolicy": "workflowsFromSameOwner"
+    "saveDataSuccessExecution": "all"
   },
   "staticData": null,
   "tags": [],

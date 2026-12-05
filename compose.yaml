@@ -78,6 +78,7 @@ services:
       - CONSOLE_POSTGREST_URL=http://postgrest:3000
       - CONSOLE_FIXTURES_DIR=/fixtures
       - CONSOLE_N8N_URL=http://n8n:5678
+      - CONSOLE_AUTH_TOKEN=${CONSOLE_AUTH_TOKEN:-}
     volumes:
       - ./mock-api:/app:ro
       - ./fixtures:/fixtures:ro

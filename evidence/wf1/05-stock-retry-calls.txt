@@ -1,9 +1,0 @@
-# S2 - Verifikasi Retry On Fail pada Merchant Stock API (`GET /admin/stock-calls`)
-
-## 1. Hasil Verifikasi Pasca-Perbaikan `Header Auth - Mock API Key` (`Exec #288`, `2026-12-02`)
-Endpoint: `GET http://localhost:8080/admin/stock-calls` setelah `POST /admin/reset` dan 1x eksekusi WF1 Jalur A (`Exec #288`, `run_id=51`):
-- `M004` = **`2`** panggilan (panggilan ke-1 gagal HTTP `500`, `Retry On Fail` otomatis mengulang panggilan ke-2 dan sukses HTTP `200` melalui `Loop Per Merchant` `batchSize: 1`).
-- `M009` = **`3`** panggilan (selalu gagal HTTP `500` -> dicatat ke `ops.dead_letter` dengan `attempts=3`).
-- `10` merchant normal (`M001..M003`, `M005..M008`, `M010..M012`) = **`1`** panggilan masing-masing.
-
-*(Juga terkonfirmasi konsisten pada `Exec #189` sebelumnya: `{"M001":1,"M002":1,"M003":1,"M004":2,"M005":1,"M006":1,"M007":1,"M008":1,"M009":3,"M010":1,"M011":1,"M012":1}`.)*

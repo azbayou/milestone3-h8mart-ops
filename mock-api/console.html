@@ -60,10 +60,31 @@ label{display:block;font-weight:600;font-size:12.5px;margin:8px 0 3px}
 .msg small{display:block;color:var(--mute);margin-top:4px}
 .msg.q small{color:#cdd8f0}
 .note{border-left:4px solid var(--orange);padding:6px 10px;background:var(--code);border-radius:4px;font-size:12.5px;margin-bottom:10px}
+.hidden{display:none!important}
+.auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.auth-card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:12px;padding:22px}
+.auth-card h1{margin:0 0 6px;font-size:20px;color:var(--navy)}.auth-card h1 span{color:var(--orange)}
+:root[data-theme=dark] .auth-card h1{color:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .auth-card h1{color:#fff}}
+.auth-card form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 footer{text-align:center;color:var(--mute);font-size:12px;padding:10px}
 </style>
 </head>
 <body>
+<div id="auth-screen" class="auth-wrap hidden">
+  <div class="auth-card">
+    <h1>H8Mart <span>Console</span></h1>
+    <p class="hint">Masukkan token akses untuk melihat state operasional dan memicu event n8n.</p>
+    <form id="login-form">
+      <label for="login-token" style="margin:0">Token Akses Console</label>
+      <input type="password" id="login-token" autocomplete="current-password" placeholder="Masukkan CONSOLE_AUTH_TOKEN" required>
+      <div class="row" style="margin:2px 0 0"><button type="submit" id="login-btn" style="width:100%">Masuk</button></div>
+      <p id="login-err" class="err hidden" style="margin:2px 0 0"></p>
+    </form>
+    <p class="hint" style="margin:12px 0 0">Akses API/CLI juga mendukung header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+  </div>
+</div>
+<div id="app" class="hidden">
 <header>
   <h1>H8Mart <span>Console</span></h1>
   <small>Panel kecil untuk melihat state H8Mart dan memicu event ke n8n kalian.</small>
@@ -72,10 +93,12 @@ footer{text-align:center;color:var(--mute);font-size:12px;padding:10px}
   <label style="display:flex;gap:4px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="auto" checked> auto-refresh 5 dtk</label>
   <button id="refresh" class="sec">Refresh</button>
   <button id="theme" class="sec" title="Ganti terang/gelap">Tema</button>
+  <button id="logout" class="sec hidden">Logout</button>
 </header>
 <nav id="tabs"></nav>
 <main id="view"></main>
 <footer>Hanya baca untuk database (role <code>mcp_reader</code> lewat PostgREST). Event dikirim dari server console ke n8n, tidak disimpan.</footer>
+</div>
 
 <script>
 const $ = (s, r = document) => r.querySelector(s);
@@ -83,7 +106,30 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const rp = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
 const tm = (s) => s ? new Date(s).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '';
-const api = async (p, opt) => { const r = await fetch('/console/api' + p, opt); const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 200) }; } if (!r.ok && !j.error) j.error = 'HTTP ' + r.status; return j; };
+let refreshTimer = null, authEnabled = false;
+function showAuthScreen(msg) {
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+  data = {}; mock = null; merchants = []; fixtures = []; devset = null; lastFire = null; openFx = null; chatLog = []; busy = false;
+  $('#app').classList.add('hidden');
+  $('#auth-screen').classList.remove('hidden');
+  const err = $('#login-err');
+  if (msg) { err.textContent = msg; err.classList.remove('hidden'); } else { err.textContent = ''; err.classList.add('hidden'); }
+  $('#login-token').value = '';
+  $('#login-token').focus();
+}
+const api = async (p, opt) => {
+  const r = await fetch('/console/api' + p, opt);
+  if (r.status === 401 && p !== '/login' && p !== '/auth/status') { showAuthScreen('Sesi berakhir, silakan login ulang.'); return { error: 'unauthorized' }; }
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 200) }; }
+  if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
+  return j;
+};
+const apiText = async (p) => {
+  const r = await fetch('/console/api' + p);
+  if (r.status === 401) { showAuthScreen('Sesi berakhir, silakan login ulang.'); return null; }
+  if (!r.ok) return null;
+  return r.text();
+};
 
 // ---------- Settings (localStorage browser ini saja)
 const DEF = { baseUrl: '', mode: 'prod', pOrder: 'order-created', pLate: 'delivery-late', pFailed: 'order-failed', pAsk: 'asisten-merchant', hName: 'X-H8Mart-Token', hValue: '' };
@@ -178,8 +224,8 @@ async function renderFire(v) {
   <div class="row" style="margin-top:8px"><select id="kindsel">${groups.map((g) => `<option ${openFx && openFx.kind === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select><button id="newid" class="sec" style="color:var(--navy)" title="Ganti order_id di body dengan ID baru (untuk order.created)">order_id baru</button><button id="sendbody">Kirim body ini</button></div><p class="hint" style="margin:8px 0 0">Fixture memakai <code>order_id</code> tetap, jadi kirim kedua kali tidak menambah baris (idempotent). Untuk order baru, klik <b>order_id baru</b>. <code>delivery.late</code> dan <code>order.failed</code> hanya berlaku untuk order yang ada di tab Order.</p></div>
   <div class="card"><h2>Balasan n8n</h2><div id="res">${fireResult(lastFire)}</div></div></div></div>`;
   const out = async (kind, text, btn) => { btn.disabled = true; $('#res').innerHTML = '<p class="hint">Mengirim... (workflow dengan AI bisa lebih dari 10 detik)</p>'; lastFire = await sendFire(kind, text); $('#res').innerHTML = fireResult(lastFire); btn.disabled = false; refresh(true); };
-  v.querySelectorAll('[data-edit]').forEach((b) => b.onclick = async () => { const f = fixtures.find((x) => x.name === b.dataset.edit); const t = await (await fetch('/console/api/fixtures/' + f.name)).text(); openFx = { kind: f.kind, text: t }; $('#body').value = t; $('#kindsel').value = f.kind; $('#fxname').textContent = 'fixture: ' + f.name; });
-  v.querySelectorAll('[data-send]').forEach((b) => b.onclick = async () => { const t = await (await fetch('/console/api/fixtures/' + b.dataset.send)).text(); $('#body').value = t; $('#fxname').textContent = 'fixture: ' + b.dataset.send; out(b.dataset.kind, t, b); });
+  v.querySelectorAll('[data-edit]').forEach((b) => b.onclick = async () => { const f = fixtures.find((x) => x.name === b.dataset.edit); const t = await apiText('/fixtures/' + f.name); if (t === null) return; openFx = { kind: f.kind, text: t }; $('#body').value = t; $('#kindsel').value = f.kind; $('#fxname').textContent = 'fixture: ' + f.name; });
+  v.querySelectorAll('[data-send]').forEach((b) => b.onclick = async () => { const t = await apiText('/fixtures/' + b.dataset.send); if (t === null) return; $('#body').value = t; $('#fxname').textContent = 'fixture: ' + b.dataset.send; out(b.dataset.kind, t, b); });
   $('#newid').onclick = () => { try { const j = JSON.parse($('#body').value); j.order_id = 'HM-CON-' + String(Date.now()).slice(-6); $('#body').value = JSON.stringify(j, null, 2); } catch (e) { $('#body').value = '// body bukan JSON valid'; } };
   $('#sendbody').onclick = (e) => out($('#kindsel').value, $('#body').value, e.target);
 }
@@ -188,7 +234,7 @@ async function renderFire(v) {
 let chatLog = [], devset = null;
 async function renderChat(v) {
   const s = settings();
-  if (!devset) { try { devset = JSON.parse(await (await fetch('/console/api/fixtures/dev-set-asisten')).text()); } catch (e) { devset = []; } }
+  if (!devset) { try { const t = await apiText('/fixtures/dev-set-asisten'); if (t === null) return; devset = JSON.parse(t); } catch (e) { devset = []; } }
   v.innerHTML = `<div class="card"><h2>Tanya sebagai merchant</h2><p class="hint">Kirim pertanyaan ke webhook asisten (<code>/${esc(s.pAsk)}</code>). Merchant dipilih di sini, bukan dari teks pertanyaan, sama seperti kontrak WF3.</p>
   <div class="row"><select id="cm">${merchants.map((m) => `<option value="${esc(m.merchant_id)}" ${m.merchant_id === merchant ? 'selected' : ''}>${esc(m.merchant_id)} · ${esc(m.name)}</option>`).join('')}</select>
   <select id="dev"><option value="">Pertanyaan dari dev set...</option>${devset.map((d, i) => `<option value="${i}">${esc(d.id)} · ${esc(d.merchant_id)} · ${esc(d.question.slice(0, 60))}</option>`).join('')}</select></div>
@@ -247,7 +293,50 @@ async function refresh(quiet) {
 $('#refresh').onclick = () => refresh();
 $('#theme').onclick = () => { const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); const n = cur === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = n; LS.set('h8mart-theme', n); };
 const th = LS.get('h8mart-theme', ''); if (th) document.documentElement.dataset.theme = th;
-(async () => { cfg = await api('/config'); renderTabs(); await refresh(); render(); setInterval(() => { if ($('#auto').checked) refresh(true); }, 5000); })();
+
+async function startApp() {
+  $('#auth-screen').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  $('#logout').classList.toggle('hidden', !authEnabled);
+  cfg = await api('/config');
+  if (cfg && cfg.error === 'unauthorized') return;
+  renderTabs();
+  await refresh();
+  render();
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => { if ($('#auto').checked) refresh(true); }, 5000);
+}
+
+$('#login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $('#login-btn'), err = $('#login-err'), tok = $('#login-token').value.trim();
+  if (!tok) return;
+  btn.disabled = true; err.classList.add('hidden');
+  try {
+    const r = await api('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }) });
+    if (r.ok) { await startApp(); }
+    else {
+      err.textContent = r.error === 'terlalu_banyak_percobaan' ? `Terlalu banyak percobaan gagal. Coba lagi dalam ${r.retry_after_sec || 60} detik.` : (r.error === 'token_salah' ? 'Token salah.' : (r.error || 'Login gagal.'));
+      err.classList.remove('hidden');
+    }
+  } catch (ex) {
+    err.textContent = 'Gagal menghubungi server: ' + ex.message;
+    err.classList.remove('hidden');
+  }
+  btn.disabled = false;
+};
+
+$('#logout').onclick = async () => {
+  await api('/logout', { method: 'POST' });
+  showAuthScreen('');
+};
+
+(async () => {
+  const st = await api('/auth/status');
+  authEnabled = Boolean(st && st.authEnabled);
+  if (authEnabled && !st.authenticated) showAuthScreen('');
+  else await startApp();
+})();
 </script>
 </body>
 </html>

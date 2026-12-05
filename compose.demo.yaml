@@ -1,0 +1,26 @@
+# =============================================================================
+# H8Mart Quick-Commerce Ops: override OPSIONAL untuk akses publik Kuma & Console saat demo (tanpa SSH tunnel)
+# Tidak mengubah compose.vps.yaml dan Caddyfile asli Milestone; port firewall tetap hanya 80 dan 443.
+# Jalankan:
+#   docker compose -f compose.yaml -f compose.vps.yaml -f compose.demo.yaml up -d
+# Kembali ke mode strict penilaian (hanya n8n yang dipublikasikan):
+#   docker compose -f compose.yaml -f compose.vps.yaml up -d
+# Variabel wajib tambahan di .env VPS: KUMA_DOMAIN, CONSOLE_DOMAIN, CONSOLE_AUTH_TOKEN
+# =============================================================================
+services:
+  mock-api:
+    environment:
+      - CONSOLE_AUTH_TOKEN=${CONSOLE_AUTH_TOKEN:?isi CONSOLE_AUTH_TOKEN di .env}
+      - CONSOLE_COOKIE_SECURE=true
+  caddy:
+    environment:
+      - KUMA_DOMAIN=${KUMA_DOMAIN:?isi KUMA_DOMAIN di .env}
+      - CONSOLE_DOMAIN=${CONSOLE_DOMAIN:?isi CONSOLE_DOMAIN di .env}
+    volumes: !override
+      - ./Caddyfile.demo:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - n8n
+      - mock-api
+      - uptime-kuma
