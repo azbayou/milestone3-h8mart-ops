@@ -49,13 +49,13 @@
             {
               "id": "a1000001-0000-4000-8000-000000000006",
               "name": "execution_url",
-              "value": "={{\n  (() => {\n    const root = $('Tangkap Error Workflow').item.json;\n    const rawUrl = root.execution?.url || '';\n    if (rawUrl) return rawUrl;\n    const wfId = root.workflow?.id || 'unknown';\n    const exId = root.execution?.id || 'unknown';\n    return `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${exId}`;\n  })()\n}}",
+              "value": "={{\n  (() => {\n    const root = $('Tangkap Error Workflow').item.json;\n    const rawUrl = root.execution?.url || '';\n    if (rawUrl) return rawUrl;\n    const wfId = root.workflow?.id || 'unknown';\n    const exId = root.execution?.id || 'unknown';\n    return `https://h8mart.duckdns.org/workflow/${wfId}/executions/${exId}`;\n  })()\n}}",
               "type": "string"
             },
             {
               "id": "a1000001-0000-4000-8000-000000000007",
               "name": "telegram_html",
-              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://[DOMAIN_DUCKDNS]/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `  <b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
+              "value": "={{\n  (() => {\n    const esc = (s) => String(s ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;');\n\n    const root = $('Tangkap Error Workflow').item.json;\n    const wfName = root.workflow?.name || 'Workflow H8Mart';\n    const nodeName = root.execution?.lastNodeExecuted || root.execution?.error?.node?.name || 'Node Tidak Diketahui';\n    const execId = root.execution?.id || '-';\n    const ts = root.execution?.error?.timestamp;\n    const waktu = (ts ? DateTime.fromMillis(Number(ts)) : DateTime.now())\n      .setZone('Asia/Jakarta')\n      .toFormat(\"dd LLL yyyy, HH:mm:ss 'WIB'\");\n\n    const err = root.execution?.error || {};\n    const haystack = [nodeName, err.message || '', err.description || '', JSON.stringify(err.context || {})].join(' | ');\n    const kv = haystack.match(/(?:business_key|order_id|merchant_id)\\s*[=:]\\s*([A-Za-z0-9_-]+)/i);\n    const ord = haystack.match(/\\b(HM-[A-Z0-9]+-\\d+)\\b/);\n    const mer = haystack.match(/\\b(M0(?:0[1-9]|1[0-2]))\\b/);\n    const bKey = (kv && kv[1]) || (ord && ord[1]) || (mer && mer[1]) ||\n      (/0\\s*baris|stock-outage|stock-sync-0-rows/i.test(haystack) ? 'stock-sync-0-rows' :\n       /digest\\s*kosong/i.test(haystack) ? 'digest-empty' : `EXEC-${execId}`);\n\n    const safeMsg = String(err.message || err.description || 'Terjadi kesalahan eksekusi.')\n      .replace(/(Bearer\\s+|X-Api-Key\\s*[:=]\\s*|X-H8Mart-Token\\s*[:=]\\s*|sk-)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')\n      .replace(/customer_note\"\\s*:\\s*\"[^\"]*\"/gi, 'customer_note\":\"[REDACTED_NOTE]\"')\n      .replace(/\\s+/g, ' ')\n      .trim();\n    const shortMsg = safeMsg.length > 220 ? safeMsg.slice(0, 220) + '...' : safeMsg;\n\n    const wfId = root.workflow?.id || 'unknown';\n    const execUrl = root.execution?.url || `https://h8mart.duckdns.org/workflow/${wfId}/executions/${execId}`;\n    const detailHtml = execUrl.startsWith('https://')\n      ? `<a href=\"${esc(execUrl)}\">${esc(execUrl)}</a>`\n      : `<code>${esc(execUrl)}</code>`;\n\n    return [\n      `  <b>[ERROR] H8Mart · ${esc(wfName)}</b>`,\n      `• <b>Node Gagal:</b> <code>${esc(nodeName)}</code>`,\n      `• <b>Waktu:</b> ${esc(waktu)}`,\n      `• <b>Business Key:</b> <code>${esc(bKey)}</code>`,\n      `• <b>Pesan Error:</b> ${esc(shortMsg)}`,\n      `• <b>Detail:</b> ${detailHtml}`\n    ].join('\\n');\n  })()\n}}",
               "type": "string"
             }
           ]
@@ -97,7 +97,7 @@
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       },
       "onError": "continueErrorOutput",
@@ -138,7 +138,7 @@
     },
     {
       "parameters": {
-        "content": "### Tangkap & Sanitasi Konteks Error\nEkstrak business_key, waktu WIB, dan sensor token/PII tanpa ketergantungan task-runners.",
+        "content": "### Tangkap & Sanitasi Konteks Error",
         "height": 304,
         "width": 496,
         "color": 3
@@ -154,7 +154,7 @@
     },
     {
       "parameters": {
-        "content": "### Kirim Alert Ops & Audit Fallback\nAlert HTML ke grup H8Mart Tim Ops serta jejak/fallback Notification API (ops-alerts).",
+        "content": "### Kirim Alert Ops & Audit Fallback",
         "height": 304,
         "width": 544,
         "color": 5
@@ -217,13 +217,11 @@
     "timeSavedMode": "fixed",
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false,
-    "timezone": "Asia/Jakarta",
-    "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all"
+    "timezone": "Asia/Jakarta"
   },
   "staticData": null,
   "tags": [],
   "meta": {
-    "templateCredsSetupCompleted": false
+    "templateCredsSetupCompleted": true
   }
 }

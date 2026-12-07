@@ -330,7 +330,7 @@
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       },
       "onError": "continueRegularOutput"
@@ -439,7 +439,7 @@
     },
     {
       "parameters": {
-        "content": "## Jalur C · Digest Ops 07.00 WIB\nKPI harian `core.orders` + alasan batal via MCP WF2 + Telegram & Notification jejak",
+        "content": "## Jalur C · Digest Ops 07.00 WIB",
         "height": 432,
         "width": 1936,
         "color": 4
@@ -590,7 +590,7 @@
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       }
     },
@@ -628,9 +628,10 @@
     },
     {
       "parameters": {
-        "content": "## Jalur B · Order Masuk Webhook\nHeader Auth + Validasi + Idempotensi + Cek Stok (cukup/tipis/habis)",
+        "content": "## Jalur B · Order Masuk Webhook",
         "height": 832,
-        "width": 1936
+        "width": 1936,
+        "color": 5
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
@@ -760,14 +761,14 @@
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       },
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "content": "## Jalur A · Sinkron Stok 15 Menit\nRetry On Fail, dead-letter M009, deteksi 0 baris, Uptime Kuma & stok habis baru",
+        "content": "## Jalur A · Sinkron Stok 15 Menit",
         "height": 1392,
         "width": 1936,
         "color": 3
@@ -803,10 +804,9 @@
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       },
-      "disabled": true,
       "onError": "continueRegularOutput"
     },
     {
@@ -820,8 +820,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        3520,
-        1872
+        3536,
+        1952
       ],
       "id": "9bb8046a-a3b9-4880-ad9f-31615d09a063",
       "name": "Cek Idempotensi & Stok Order",
@@ -1043,7 +1043,7 @@
       "typeVersion": 3.5,
       "position": [
         3744,
-        1872
+        1888
       ],
       "id": "abf240cf-2c8a-4652-a48a-144dce7c8a4f",
       "name": "Routing Stok Order"
@@ -1203,7 +1203,7 @@
       "typeVersion": 1.5,
       "position": [
         3520,
-        2064
+        2320
       ],
       "id": "41bc70ee-df53-4464-a152-660af4331d1a",
       "name": "Respon 422 Payload Tidak Valid"
@@ -1746,13 +1746,28 @@
     "callerPolicy": "workflowsFromSameOwner",
     "availableInMCP": false,
     "errorWorkflow": "GANTI-ID-WF5",
-    "timezone": "Asia/Jakarta",
-    "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all"
+    "timezone": "Asia/Jakarta"
   },
-  "staticData": null,
+  "staticData": {
+    "node:Jadwal Sinkron 15 Menit": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    },
+    "node:Jadwal Digest 07.00 WIB": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
   "tags": [],
   "meta": {
-    "templateCredsSetupCompleted": false
+    "templateCredsSetupCompleted": true
   }
 }

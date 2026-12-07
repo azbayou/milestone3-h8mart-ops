@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "### 1. Terima Event, Ambil Order & Kebijakan D3\nWebhook POST /webhook/h8mart-events (Header Auth, onReceived), lookup core.orders, validasi event & payment_status, serta routing voucher vs refund.",
+        "content": "### 1. Terima Event, Ambil Order & Kebijakan D3",
         "height": 420,
-        "width": 1060,
+        "width": 820,
         "color": 5
       },
       "id": "d3f06eba-8d74-4143-98bb-76c98472851a",
@@ -14,14 +14,14 @@
       "typeVersion": 1,
       "position": [
         160,
-        220
+        224
       ]
     },
     {
       "parameters": {
-        "content": "### 2. Jalur delivery.late: Voucher Otomatis Idempotent\nTier kompensasi: Rp10.000 (<=15m), Rp20.000 (<=30m), Rp30.000 (>30m). Idempotency key voucher-<order_id>, retry 3x Payment API.",
+        "content": "### 2. Jalur delivery.late: Voucher Otomatis Idempotent",
         "height": 380,
-        "width": 1340,
+        "width": 1100,
         "color": 4
       },
       "id": "8a78e986-55ff-4d55-8dd9-59afd830ab92",
@@ -29,15 +29,15 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1280,
-        20
+        976,
+        48
       ]
     },
     {
       "parameters": {
-        "content": "### 3. Jalur order.failed: Refund Otomatis, Approval Finance & Dead-Letter\nAuto <= Rp100.000 vs Telegram Send & Wait Finance > Rp100.000. Decline -> rejected. Retry 3x Payment API -> dead-letter + WF5.",
+        "content": "### 3. Jalur order.failed: Refund Otomatis, Approval Finance & Dead-Letter",
         "height": 620,
-        "width": 2360,
+        "width": 1704,
         "color": 6
       },
       "id": "155c1812-b340-4322-806a-4547a141c0ac",
@@ -45,8 +45,8 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1280,
-        440
+        976,
+        432
       ]
     },
     {
@@ -54,7 +54,6 @@
         "httpMethod": "POST",
         "path": "h8mart-events",
         "authentication": "headerAuth",
-        "responseMode": "onReceived",
         "options": {}
       },
       "id": "7b6f34a9-9694-4b58-af79-340946968b24",
@@ -62,8 +61,8 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.2,
       "position": [
-        220,
-        360
+        224,
+        368
       ],
       "webhookId": "f4000001-0000-4000-8000-000000000901",
       "credentials": {
@@ -86,8 +85,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        460,
-        360
+        416,
+        368
       ],
       "alwaysOutputData": true,
       "executeOnce": true,
@@ -107,8 +106,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        700,
-        360
+        592,
+        368
       ]
     },
     {
@@ -174,8 +173,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.4,
       "position": [
-        940,
-        360
+        768,
+        368
       ]
     },
     {
@@ -191,8 +190,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        1340,
-        180
+        1040,
+        208
       ],
       "executeOnce": true,
       "credentials": {
@@ -232,8 +231,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1580,
-        180
+        1232,
+        208
       ]
     },
     {
@@ -263,8 +262,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1820,
-        180
+        1456,
+        192
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -289,8 +288,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        2060,
-        180
+        1664,
+        192
       ],
       "executeOnce": true,
       "credentials": {
@@ -318,16 +317,16 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2300,
-        180
+        1888,
+        192
       ],
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -342,8 +341,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        1340,
-        660
+        1040,
+        688
       ],
       "executeOnce": true,
       "credentials": {
@@ -383,8 +382,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1580,
-        660
+        1232,
+        688
       ]
     },
     {
@@ -417,17 +416,15 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        1820,
-        660
+        1456,
+        672
       ]
     },
     {
       "parameters": {
-        "resource": "message",
         "operation": "sendAndWait",
         "chatId": "[CHAT_ID_FINANCE]",
         "message": "={{ $('Tentukan Kebijakan').first().json.approvalMessage }}",
-        "responseType": "approval",
         "approvalOptions": {
           "values": {
             "approvalType": "double",
@@ -436,7 +433,6 @@
           }
         },
         "chatApproval": true,
-        "postDecisionBehavior": "showOutcome",
         "options": {
           "appendAttribution": false
         }
@@ -446,14 +442,14 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2060,
-        560
+        1664,
+        576
       ],
       "webhookId": "f4000001-0000-4000-8000-000000000902",
       "credentials": {
         "telegramApi": {
           "id": "GANTI-ID-TELEGRAM-BOT",
-          "name": "Telegram Bot - H8Mart Assistant"
+          "name": "Telegram account"
         }
       }
     },
@@ -487,8 +483,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        2300,
-        560
+        1856,
+        576
       ]
     },
     {
@@ -504,8 +500,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        2540,
-        520
+        2096,
+        464
       ],
       "executeOnce": true,
       "credentials": {
@@ -542,19 +538,19 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2540,
-        740
+        2096,
+        688
       ],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -569,8 +565,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        2800,
-        660
+        2304,
+        672
       ],
       "executeOnce": true,
       "credentials": {
@@ -598,16 +594,16 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        3040,
-        660
+        2496,
+        672
       ],
-      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "GANTI-ID-MOCK-API-KEY",
           "name": "Header Auth - Mock API Key"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -622,8 +618,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.7,
       "position": [
-        2800,
-        860
+        2304,
+        864
       ],
       "executeOnce": true,
       "credentials": {
@@ -642,8 +638,8 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        3040,
-        860
+        2496,
+        864
       ]
     }
   ],
@@ -859,13 +855,9 @@
     "executionOrder": "v1",
     "binaryMode": "separate",
     "timezone": "Asia/Jakarta",
-    "errorWorkflow": "GANTI-ID-WF5",
-    "saveDataErrorExecution": "all",
-    "saveDataSuccessExecution": "all"
+    "errorWorkflow": "GANTI-ID-WF5"
   },
   "staticData": null,
   "tags": [],
-  "meta": {
-    "templateCredsSetupCompleted": false
-  }
+  "meta": null
 }
