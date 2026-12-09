@@ -455,3 +455,7 @@ h8mart-ops/
     ├── wf4-compensation-refund.json
     └── wf5-error-monitoring.json
 ```
+
+## 8. Slide Presentasi
+
+[Buka slide presentasi solusi](https://docs.google.com/presentation/d/1giFjnZ91jIAR0s1Ffswev7frvcZaBP1Ao1MeCSddr_o/edit?usp=sharing).
