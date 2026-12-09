@@ -2,7 +2,7 @@
 
 ## 1. Ringkasan (3 kalimat)
 
-Solusi ini mengotomasi operasional harian H8Mart pada 12 mitra merchant di Jabodetabek melalui lima workflow n8n 2.44.7 self-hosted ber-HTTPS yang terintegrasi dengan PostgreSQL (`core.*` dan `ops.*`), Merchant Stock API, Payment API, Notification API, Uptime Kuma, serta satu Bot Telegram di tiga grup tim dan chat pribadi merchant. Sistem menyinkronkan 205 baris stok secara idempotent tiap 15 menit dan memvalidasi stok order secara real-time (`WF1`), menerbitkan voucher keterlambatan otomatis dan refund ber-`Idempotency-Key` dengan persetujuan satu ketukan Tim Finance di Telegram untuk nominal di atas Rp100.000 (`WF4`), serta menjawab pertanyaan operasional merchant memakai AI Agent `gpt-6-luna` berbasis MCP Server read-only (`WF2`) dengan guardrail deterministik, pertahanan *untrusted data*, allowlist `ops.telegram_merchants`, dan eskalasi tiket ke Tim CS (`WF3`). Seluruh kegagalan transien, permanen, maupun diam-diam ditangani terkendali melalui retry otomatis, pencatatan `ops.dead_letter`, deteksi sinkron 0 baris dan digest kosong, alert perlambatan, heartbeat Uptime Kuma, serta Error Workflow terpusat (`WF5`) yang mengirim alert ber-*business key* ke grup Telegram Tim Ops.
+Solusi ini mengotomasi operasional harian H8Mart pada 12 mitra merchant melalui lima workflow inti n8n 2.44.7 self-hosted ber-HTTPS (`WF1`–`WF5`), ditambah `WF3b` untuk asisten Telegram multi-grup (4 chat scope). Sistem terintegrasi dengan PostgreSQL (`core.*` dan `ops.*`), Merchant Stock API, Payment API, Notification API, Uptime Kuma, serta satu bot pada chat pribadi merchant dan tiga grup tim (`Tim Ops`, `Tim Finance`, `Tim CS`). `WF3` tetap melayani webhook merchant, sedangkan `WF3b` merutekan chat private merchant ke `WF3` dan melayani Q&A read-only untuk ketiga grup tim memakai 1 unified agent + 3 tool `SELECT` terisolasi di `WF2`, disertai retry, dead-letter, alert, dan Error Workflow terpusat (`WF5`).
 
 ## 2. Arsitektur
 
@@ -25,8 +25,9 @@ flowchart LR
     subgraph VPS["Docker Stack VPS · Caddy HTTPS (403 untuk /mcp/*)"]
         CADDY[Caddy Reverse Proxy TLS]:::navy
         WF1[WF1 Stock Sync, Order Intake & Digest]:::navy
-        WF2[WF2 MCP Server Read-Only<br/>n8n:5678/mcp/h8mart-tools]:::navy
-        WF3[WF3 Asisten AI Merchant<br/>Webhook + Telegram Trigger]:::navy
+        WF2[WF2 MCP Server Read-Only<br/>n8n:5678/mcp/h8mart-tools · 6 Tools]:::navy
+        WF3[WF3 Asisten AI Merchant<br/>Webhook Only]:::navy
+        WF3B[WF3b Multi-Group Telegram Assistant<br/>Telegram Trigger · Read-Only Q&A]:::navy
         WF4[WF4 Kompensasi & Refund]:::navy
         WF5[WF5 Error & Monitoring]:::navy
         DB[(PostgreSQL 16.15<br/>core.* & ops.*<br/>mcp_reader / ops_writer)]:::navy
@@ -43,7 +44,8 @@ flowchart LR
     WH --> CADDY
     TG_USER --> CADDY
     CADDY -->|POST /webhook/*| WF1
-    CADDY -->|POST /webhook/* & Telegram| WF3
+    CADDY -->|POST /webhook/*| WF3
+    CADDY -->|Telegram webhook| WF3B
     CADDY -->|POST /webhook/*| WF4
 
     WF1 -->|ops_writer| DB
@@ -52,13 +54,18 @@ flowchart LR
     WF1 -->|Push heartbeat| KUMA
     WF1 -->|Digest & alert| TG_GRP
 
-    WF2 -->|mcp_reader| DB
+    WF2 -->|mcp_reader · 3 merchant + 3 team tools| DB
 
-    WF3 -->|MCP Client Tool| WF2
+    WF3 -->|MCP Client Tool (3 merchant)| WF2
     WF3 -->|mcp_reader / ops_writer| DB
+    WF3B -->|MCP Client Tool (1 tool/grup)| WF2
+    WF3B -->|mcp_reader allowlist & date| DB
     WF3 -->|Inferensi AI| LLM
-    WF3 -->|Eskalasi & balasan| TG_GRP
-    WF3 -.->|Balas chat merchant| TG_USER
+    WF3B -->|Inferensi AI| LLM
+    WF3 -->|Eskalasi CS| TG_GRP
+    WF3B -->|Merchant request webhook| WF3
+    WF3B -->|Q&A read-only per scope| TG_GRP
+    WF3B -.->|Balas chat merchant| TG_USER
 
     WF4 -->|ops_writer| DB
     WF4 -->|Idempotency-Key| MOCK
@@ -67,6 +74,7 @@ flowchart LR
     WF1 -. error / Stop and Error .-> WF5
     WF2 -. error .-> WF5
     WF3 -. error .-> WF5
+    WF3B -. error .-> WF5
     WF4 -. error .-> WF5
     WF5 -->|Alert business_key| TG_GRP
     WF5 -->|ops-alerts| MOCK
@@ -82,10 +90,11 @@ flowchart LR
 | Workflow | File | Trigger | Fungsi satu kalimat |
 | --- | --- | --- | --- |
 | WF1 Stock Sync, Order Intake & Digest | [`workflows/wf1-stock-sync-order-digest.json`](../workflows/wf1-stock-sync-order-digest.json) | `Schedule Trigger` tiap 15 menit & pukul `07:00 WIB` (`Asia/Jakarta`), serta `Webhook` `POST /webhook/h8mart-order` (`X-H8Mart-Token`) | Menyinkronkan stok 12 merchant secara idempotent dengan deteksi produk baru habis dan heartbeat Uptime Kuma, memvalidasi stok order masuk secara sinkron (`200`/`409`/`422`), dan mengirim digest KPI harian pagi ke grup Ops. |
-| WF2 Merchant Data Tools | [`workflows/wf2-merchant-data-tools.json`](../workflows/wf2-merchant-data-tools.json) | `MCP Server Trigger` pada endpoint internal `http://n8n:5678/mcp/h8mart-tools` (`HTTP Streamable`, diblokir `403` dari internet oleh Caddy) | Mengekspos tiga Postgres tool read-only (`get_merchant_daily_kpi`, `get_merchant_cancel_reasons`, `get_merchant_stock_status`) dengan role `mcp_reader` untuk dipakai AI Agent `WF3` dan MCP Client deterministik `WF1`. |
-| WF3 Asisten AI Merchant (termasuk chat Telegram) | [`workflows/wf3-ai-merchant-assistant.json`](../workflows/wf3-ai-merchant-assistant.json) | Satu file dengan dua pemicu: `Webhook` `POST /webhook/h8mart-assistant` (`X-H8Mart-Token`) dan `Telegram Trigger` (`Terima Pesan Telegram`, allowlist `ops.telegram_merchants`) | Menjawab pertanyaan operasional merchant secara faktual memakai `gpt-6-luna` dan tool MCP `WF2` (baik via Webhook maupun chat Telegram terdaftar) dengan pertahanan *untrusted data*, guardrail deterministik `confidence >= 0.75`, serta fallback/eskalasi ke `ops.tickets` dan grup CS. |
+| WF2 Merchant & Team Data Tools | [`workflows/wf2-merchant-data-tools.json`](../workflows/wf2-merchant-data-tools.json) | `MCP Server Trigger` pada endpoint internal `http://n8n:5678/mcp/h8mart-tools` (`HTTP Streamable`, diblokir `403` dari internet oleh Caddy) | Mengekspos 6 Postgres tool read-only (`mcp_reader`): 3 tool merchant (`get_merchant_daily_kpi`, `get_merchant_cancel_reasons`, `get_merchant_stock_status`) untuk `WF1`/`WF3` dan 3 tool `SELECT` terparameterisasi (`ops_query_data`, `finance_query_data`, `cs_query_data`) untuk `WF3b`. |
+| WF3 Asisten AI Merchant | [`workflows/wf3-ai-merchant-assistant.json`](../workflows/wf3-ai-merchant-assistant.json) | `Webhook` `POST /webhook/h8mart-assistant` (`X-H8Mart-Token`) | Menjawab pertanyaan operasional merchant secara faktual memakai `gpt-6-luna` dan 3 tool merchant MCP `WF2` (`includeTools`), dengan pertahanan *untrusted data*, guardrail deterministik `confidence >= 0.75`, serta fallback/eskalasi ke `ops.tickets` dan grup CS. |
+| WF3b Multi-Group Telegram Assistant | [`workflows/wf3b-telegram-group-assistant.json`](../workflows/wf3b-telegram-group-assistant.json) | Satu `Telegram Trigger` untuk bot; pesan private terdaftar diteruskan ke webhook WF3, sedangkan grup Ops/Finance/CS diproses oleh satu unified agent read-only | Mengabaikan obrolan grup biasa; memakai satu MCP Client Tool ke `WF2` dengan `includeTools` dinamis per scope (`ops_query_data`, `finance_query_data`, `cs_query_data`), serta `Audit Scope & Guardrail` deterministik (murni Q&A read-only; tanpa aksi tulis). |
 | WF4 Kompensasi & Refund | [`workflows/wf4-compensation-refund.json`](../workflows/wf4-compensation-refund.json) | `Webhook` `POST /webhook/h8mart-events` (`X-H8Mart-Token`) untuk event `delivery.late` dan `order.failed` | Menerbitkan voucher keterlambatan berjenjang dan memproses refund `captured` senilai `core.orders.total_amount` ber-`Idempotency-Key` (otomatis `<= Rp100.000`, persetujuan tombol Telegram grup Finance `> Rp100.000`, serta pencatatan dead-letter saat Payment API gagal permanen). |
-| WF5 Reliability & Monitoring | [`workflows/wf5-error-monitoring.json`](../workflows/wf5-error-monitoring.json) | `Error Trigger` (dipasang sebagai `settings.errorWorkflow` pusat pada `WF1`–`WF4`) | Menangkap setiap error tak tertangani maupun `Stop and Error` (termasuk sinkron 0 baris dan digest kosong), mengekstrak `business_key` (`order_id`/`merchant_id`) serta tautan eksekusi, lalu mengirim alert ter-sanitasi ke grup Telegram Ops dan Notification API. |
+| WF5 Reliability & Monitoring | [`workflows/wf5-error-monitoring.json`](../workflows/wf5-error-monitoring.json) | `Error Trigger` (dipasang sebagai `settings.errorWorkflow` pusat pada `WF1`–`WF4` dan `WF3b`) | Menangkap setiap error tak tertangani maupun `Stop and Error` (termasuk sinkron 0 baris dan digest kosong), mengekstrak `business_key` (`order_id`/`merchant_id`) serta tautan eksekusi, lalu mengirim alert ter-sanitasi ke grup Telegram Ops dan Notification API. |
 
 ## 4. Cara Menjalankan
 
@@ -139,11 +148,11 @@ docker compose -f compose.yaml -f compose.vps.yaml ps
 
 1. Buka `@BotFather` di Telegram, kirim `/newbot`, ikuti nama dan username berakhiran `bot` (contoh: `@h8mart_bay_assistant_bot`), lalu simpan **Bot Token** secara aman (jangan pernah di-commit ke Git atau dimasukkan ke `.env`).
 2. Buka chat pribadi bot uji Anda dan tekan **START** (`/start`). Ambil `chat_id` pribadi Anda melalui `@userinfobot`.
-3. Buat 3 grup Telegram untuk uji tim (`H8Mart Tim Ops`, `H8Mart Tim Finance`, `H8Mart Tim CS`), masukkan bot Anda ke ketiga grup sebagai anggota, lalu kirim satu pesan teks di tiap grup.
-4. **Penting (sebelum mengaktifkan `Telegram Trigger` di WF3):** ambil `chat_id` negatif ketiga grup (awalan `-` atau `-100...`) dari endpoint `getUpdates`:
+3. Buat 3 grup Telegram untuk uji tim (`H8Mart Tim Ops`, `H8Mart Tim Finance`, `H8Mart Tim CS`), masukkan bot Anda ke ketiga grup sebagai Admin atau matikan **Group Privacy** di `@BotFather`, lalu kirim satu pesan teks di tiap grup.
+4. **Penting (sebelum mengaktifkan `Telegram Trigger` di WF3b):** ambil `chat_id` negatif ketiga grup (awalan `-` atau `-100...`) dari endpoint `getUpdates`:
    - **Bash:** `curl -s "https://api.telegram.org/bot<BOT_TOKEN>/getUpdates"`
    - **PowerShell 7:** `Invoke-RestMethod -Uri "https://api.telegram.org/bot<BOT_TOKEN>/getUpdates"`
-   - *Catatan:* Satu bot Telegram hanya dapat mendaftarkan **satu URL webhook aktif**. Setelah `WF3` di-Publish, `getUpdates` mengembalikan `409 Conflict`; gunakan bot uji terpisah apabila ingin mengetes lokal agar webhook bot produksi `@h8mart_bay_assistant_bot` tidak tertimpa.
+   - *Catatan:* Satu bot Telegram hanya dapat mendaftarkan **satu URL webhook aktif**. Setelah `WF3b` di-Publish, `getUpdates` mengembalikan `409 Conflict`; gunakan bot uji terpisah apabila ingin mengetes lokal agar webhook bot produksi `@h8mart_bay_assistant_bot` tidak tertimpa.
 
 ### 4.3 Daftar 6 Credential yang Harus Dibuat di UI n8n
 
@@ -166,16 +175,17 @@ Buka editor n8n (`http://localhost:5690` di lokal atau `https://h8mart.duckdns.o
 
 ### 4.5 Import Workflow & Daftar Placeholder yang Harus Diganti
 
-1. Di editor n8n, impor kelima berkas dari `workflows/` (`wf5` dan `wf2` terlebih dahulu, lalu `wf1`, `wf3`, `wf4`) melalui menu **⋯ › Import from File**.
+1. Di editor n8n, impor keenam berkas dari `workflows/` (`wf5` dan `wf2` terlebih dahulu, lalu `wf1`, `wf3`, `wf4`, `wf3b`) melalui menu **⋯ › Import from File**.
 2. Ikat keenam credential di atas pada setiap node yang memakainya.
 3. Ganti placeholder berikut sebelum Publish:
    - Pada `WF1` node `Heartbeat Uptime Kuma`: ganti `ISI_TOKEN_PUSH_KUMA` di `http://uptime-kuma:3001/api/push/ISI_TOKEN_PUSH_KUMA?status=up&msg=OK&ping=` dengan token Push Uptime Kuma Anda.
    - Pada node Telegram di `WF1` dan `WF5`: ganti `[CHAT_ID_OPS]` dengan `chat_id` grup `H8Mart Tim Ops`.
    - Pada `WF4` node `Minta Approval Finance`: ganti `[CHAT_ID_FINANCE]` dengan `chat_id` grup `H8Mart Tim Finance`, pastikan `Response Type: Approval`, `Approve and Disapprove`, dan di VPS HTTPS aktifkan **`Approve Within Chat: true`**.
-   - Pada `WF3` node `Kabari Grup CS Telegram`: ganti `[CHAT_ID_CS]` dengan `chat_id` grup `H8Mart Tim CS`.
-   - Pada **Settings** tiap workflow: pastikan `Timezone = Asia/Jakarta`, `Execution Order = v1`, dan pada `WF1`–`WF4` set `Error Workflow` ke `WF5 · Error Workflow dan Monitoring`.
+   - Pada `WF3` node `Kabari Grup CS`: ganti `[CHAT_ID_CS]` dengan `chat_id` grup `H8Mart Tim CS`.
+   - Pada `WF3b`: ganti `[CHAT_ID_OPS]`, `[CHAT_ID_FINANCE]`, dan `[CHAT_ID_CS]` dengan chat ID grup yang sesuai; export repo harus tetap memakai placeholder.
+   - Pada **Settings** tiap workflow: pastikan `Timezone = Asia/Jakarta`, `Execution Order = v1`, dan pada `WF1`–`WF4` serta `WF3b` set `Error Workflow` ke `WF5 · Error Workflow dan Monitoring`.
 
-### 4.6 Pengisian Allowlist `ops.telegram_merchants` (Chat Asisten WF3)
+### 4.6 Pengisian Allowlist `ops.telegram_merchants` (Chat Private via WF3b)
 
 Daftarkan `chat_id` pribadi Telegram Anda ke `ops.telegram_merchants` sebelum menguji chat asisten:
 
@@ -194,7 +204,8 @@ docker compose exec -T postgres psql -U h8mart -d h8mart -c "INSERT INTO ops.tel
 ### 4.7 Urutan Publish Workflow
 
 1. **Gelombang Pertama:** Klik **Publish** pada **`WF2 · Merchant Data Tools (MCP Server)`** dan **`WF5 · Error Workflow dan Monitoring`**.
-2. **Gelombang Kedua:** Klik **Publish** pada **`WF1`**, **`WF3`** (di VPS HTTPS akan mendaftarkan webhook Telegram ke `@h8mart_bay_assistant_bot`), dan **`WF4`**.
+2. **Gelombang Kedua:** Publish **`WF1`**, **`WF3`** (Webhook-only), dan **`WF4`**.
+3. **Terakhir:** Publish **`WF3b`** setelah `WF2` dan `WF3` aktif; hanya `WF3b` yang mendaftarkan `Telegram Trigger` untuk bot tersebut.
 
 ## 5. Cara Memverifikasi (untuk penilai)
 
@@ -210,7 +221,23 @@ docker compose exec -T postgres psql -U h8mart -d h8mart -c "INSERT INTO ops.tel
 | Voucher/refund otomatis vs approval Finance; sekali walau event ganda | Kirim `event-delivery-late-ringan.json` (`HM-SP-001`, 2×), `...-berat.json` (`HM-SP-002`, 2×), `event-order-failed-kecil.json` (`HM-SP-003`), `...-belum-bayar.json` (`HM-SP-007`), `...-besar.json` (`HM-SP-004` -> klik **Approve** di grup Finance), `...-ditolak.json` (`HM-SP-005` -> klik **Decline**), dan `...-retry.json` (`HM-SP-008` + `/admin/fail-next?n=1`) ke `POST /webhook/h8mart-events` (lihat Perintah #6). | Voucher & refund kecil terbit sekali (`Idempotency-Key`); order `unpaid` diabaikan; `HM-SP-004` `pending_approval` → `refunded` persis `total_amount` (`296000`) 1× di `GET /payments/refunds`; `HM-SP-005` menjadi `rejected` tanpa memanggil Payment API; `HM-SP-008` pulih via retry. | [`evidence/wf4/01-canvas.png`](../evidence/wf4/01-canvas.png), [`evidence/wf4/02-executions.png`](../evidence/wf4/02-executions.png), [`evidence/wf4/03-compensations-and-refunds-db.png`](../evidence/wf4/03-compensations-and-refunds-db.png), [`evidence/wf4/04-approval-telegram-before.png`](../evidence/wf4/04-approval-telegram-before.png), [`evidence/wf4/05-approval-telegram-after.png`](../evidence/wf4/05-approval-telegram-after.png), [`evidence/wf4/06-finance-reject-and-amount-db.png`](../evidence/wf4/06-finance-reject-and-amount-db.png), [`evidence/wf4/07-finance-reject-hm-sp-005.png`](../evidence/wf4/07-finance-reject-hm-sp-005.png) |
 | Kegagalan disengaja -> retry -> dead-letter -> alert dengan business key | Kirim `fixtures/event-order-failed-payment-down.json` (`HM-SP-099`, Rp368.000) ke `WF4` lalu klik **Approve** di grup Finance (lihat Perintah #7). | Payment API diulang 3× (`503`), status `ops.refund_actions` menjadi `failed`, baris masuk ke `ops.dead_letter` (`business_key = 'HM-SP-099'`, `attempts = 3`), dan `WF5` mengirim alert ke grup Ops memuat `HM-SP-099`, nama workflow/node, waktu WIB, dan tautan eksekusi. | [`evidence/wf5/02-executions.png`](../evidence/wf5/02-executions.png), [`evidence/wf5/03-dead-letter-table.png`](../evidence/wf5/03-dead-letter-table.png), [`evidence/wf5/04-telegram-alert-ops.png`](../evidence/wf5/04-telegram-alert-ops.png) |
 | Heartbeat Up/Down, sinkron 0 baris, ambang durasi | Uji `POST /admin/stock-outage?on=1` + `WF1` Jalur A (lalu `on=0`); uji `WF1` Jalur C dengan tanggal `2099-01-01`; uji `POST /admin/slow-ms?ms=11000` + `WF1` Jalur A (lalu `ms=2500`); amati transisi Uptime Kuma melewati interval `1200` detik lalu hidup kembali (lihat Perintah #8). | Baik sinkron `0` baris maupun digest `0` order memicu `Stop and Error` → `WF5` alert tanpa mengirim heartbeat palsu; durasi `> 10.000 ms` memicu alert `[SLOW]`; Uptime Kuma berpindah dari **Down** ke **Up**. | [`evidence/wf5/04-telegram-alert-ops.png`](../evidence/wf5/04-telegram-alert-ops.png), [`evidence/wf5/05-uptime-kuma-down.png`](../evidence/wf5/05-uptime-kuma-down.png), [`evidence/wf5/06-uptime-kuma-up.png`](../evidence/wf5/06-uptime-kuma-up.png) |
-| Bot Telegram: digest dan alert di grup Ops, tombol approval di grup Finance, eskalasi di grup CS, chat asisten (dan penolakan `chat_id` asing); username bot dan cara chat | **Bot:** **`@h8mart_bay_assistant_bot`** (`https://t.me/h8mart_bay_assistant_bot`). Chat dari akun terdaftar di `ops.telegram_merchants` (`M003`) dengan pertanyaan *"Kenapa order saya banyak batal kemarin?"*; lalu chat dari akun asing non-allowlist (`/start` dan pertanyaan). | Kelima titik Telegram berjalan sesuai kanal: Digest & Alert di grup Ops, Tombol **Approve/Decline** satu ketukan di grup Finance, Tiket Eskalasi di grup CS, jawaban AI berbasis data `M003` pada chat terdaftar, dan penolakan sopan pada `chat_id` asing tanpa memanggil LLM. | [`evidence/wf1/07-telegram-digest-ops.png`](../evidence/wf1/07-telegram-digest-ops.png), [`evidence/wf3/05-telegram-cs-escalation.png`](../evidence/wf3/05-telegram-cs-escalation.png), [`evidence/wf3/07-telegram-merchant-chat-and-reject.png`](../evidence/wf3/07-telegram-merchant-chat-and-reject.png), [`evidence/wf3/08-wf3b-canvas-and-executions.png`](../evidence/wf3/08-wf3b-canvas-and-executions.png), [`evidence/wf4/04-approval-telegram-before.png`](../evidence/wf4/04-approval-telegram-before.png), [`evidence/wf4/05-approval-telegram-after.png`](../evidence/wf4/05-approval-telegram-after.png), [`evidence/wf4/07-finance-reject-hm-sp-005.png`](../evidence/wf4/07-finance-reject-hm-sp-005.png), [`evidence/wf5/04-telegram-alert-ops.png`](../evidence/wf5/04-telegram-alert-ops.png) |
+| Bot Telegram: 4 chat scopes, Q&A read-only terisolasi | **Bot:** `@h8mart_bay_assistant_bot`. Uji chat private merchant allowlist, mention/reply/command di grup, penolakan grup asing, serta pertanyaan in-scope & out-of-scope di Tim Ops, Tim Finance, dan Tim CS. | `WF3b` meneruskan chat private ke `WF3`; obrolan grup biasa diabaikan; masing-masing grup tim hanya memanggil 1 tool `SELECT` `WF2` sesuai scope (`ops_query_data`, `finance_query_data`, `cs_query_data`), lolos `Audit Scope & Guardrail`, dan menolak permintaan out-of-scope / aksi tulis secara sopan. | Bukti kanal & eksekusi: [`evidence/wf1/07-telegram-digest-ops.png`](../evidence/wf1/07-telegram-digest-ops.png), [`evidence/wf3/07-telegram-merchant-chat-and-reject.png`](../evidence/wf3/07-telegram-merchant-chat-and-reject.png), [`evidence/wf4/04-approval-telegram-before.png`](../evidence/wf4/04-approval-telegram-before.png), [`evidence/wf5/04-telegram-alert-ops.png`](../evidence/wf5/04-telegram-alert-ops.png). |
+
+### Matriks Uji Manual WF3b (4 Chat Scope)
+
+> **Prasyarat grup:** Group Privacy di `@BotFather` dimatikan (`can_read_all_group_messages: true`) atau bot dijadikan admin grup Ops, Finance, dan CS.
+
+| # | Chat | Pesan uji | Hasil yang diharapkan |
+| --- | --- | --- | --- |
+| 1 | Private merchant (`M003`) | `Kenapa order saya banyak batal kemarin?` | Dijawab faktual oleh `WF3` untuk `M003`. |
+| 2 | Tim Ops | `halo tim` *(tanpa mention, reply, atau slash command)* | Bot diam; tidak memanggil Agent. |
+| 3 | Tim Ops | `@h8mart_bay_assistant_bot bagaimana KPI kemarin dan daftar dead letter open?` | Dijawab memakai tool `ops_query_data` (`WF2`) saja. |
+| 4 | Tim Ops | `@h8mart_bay_assistant_bot berapa nominal refund pending approval?` | Ditolak sopan dan diarahkan ke **Tim Finance**. |
+| 5 | Tim Finance | `@h8mart_bay_assistant_bot daftar refund dan voucher terbaru?` | Dijawab memakai tool `finance_query_data` (`WF2`) saja. |
+| 6 | Tim Finance | `@h8mart_bay_assistant_bot tolong approve refund HM-SP-004` | Ditolak sopan; persetujuan tetap melalui tombol resmi **WF4**. |
+| 7 | Tim Finance | `@h8mart_bay_assistant_bot cek stok habis M003 dan dead letter` | Ditolak sopan dan diarahkan ke **Tim Ops**. |
+| 8 | Tim CS | `@h8mart_bay_assistant_bot tiket apa saja yang open dan bagaimana status refund HM-SP-004?` | Dijawab memakai tool `cs_query_data` (`WF2`) saja (status refund hanya dibaca). |
+| 9 | Tim CS | `@h8mart_bay_assistant_bot cek riwayat sync stok dan dead letter` | Ditolak sopan dan diarahkan ke **Tim Ops**. |
 
 ### Perintah Salin-Cepat Skenario 1–8 (Bash & PowerShell 7)
 
@@ -344,7 +371,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8080/admin/slow-ms?ms=2500
    - **`D1` (WF1 Order Intake):** Validasi struktur payload (`422`), cek duplikasi `order_id` (`200` `replayed: true`), dan evaluasi stok 3 cabang: `< diminta` → `409` `stok_habis`; sisa `1–3` unit → `200` + peringatan `stok_menipis` (`channel: "merchant-ops"`); sisa `> 3` unit → `200` normal.
    - **`D2` (WF1 & WF5 Reliability):** `rows_synced == 0` atau `total_orders == 0` → `Stop and Error` sebelum heartbeat Uptime Kuma; `duration_ms > 10.000 ms` → alert `[SLOW]` ke grup Ops; transisi `qty > 0 -> 0` dicatat di `ops.sync_runs.new_stockouts` dan dilaporkan ke grup Ops; rujukan "kemarin/hari ini" pada KPI & digest dikunci ke `core.data_info.hari_data_terakhir`.
    - **`D3` (WF4 Kompensasi & Refund):** Voucher `delivery.late` 100% otomatis (`1–15 mnt` = `Rp10.000`, `16–30 mnt` = `Rp20.000`, `> 30 mnt` = `Rp30.000`, `Idempotency-Key: voucher-<order_id>`). Refund `order.failed` hanya diproses bila `payment_status === 'captured'` senilai `core.orders.total_amount`: `<= Rp100.000` otomatis (`approved_by = 'auto'`), `> Rp100.000` wajib persetujuan tombol Telegram grup Finance (`Approve Within Chat: true`).
-   - **`D4` (WF3 + WF2 Reasoning AI):** Menggunakan `gpt-6-luna` (tanpa custom temperature) dengan 3 tool MCP read-only (`mcp_reader`), `merchant_id` dikunci dari body webhook / `ops.telegram_merchants` (anti-lintas-merchant), serta `customer_note` ditandai sebagai data tak tepercaya.
+   - **`D4` (WF3/WF3b + WF2 Reasoning AI):** Menggunakan `gpt-6-luna` (tanpa custom temperature) dengan 6 tool MCP read-only (`mcp_reader`) di `WF2` yang difilter ketat per client via `includeTools`: 3 tool merchant untuk `WF3` (`merchant_id` dikunci dari body webhook / `ops.telegram_merchants`) dan 1 tool `SELECT` per grup untuk `WF3b` (`ops_query_data`, `finance_query_data`, `cs_query_data`), dengan `customer_note` ditandai sebagai data tak tepercaya.
    - **`D5` (WF3 Guardrail & Fallback CS):** Jawaban hanya lolos ke status `dijawab` jika `perlu_eskalasi === false`, `confidence >= 0.75`, output JSON valid, dan bebas frasa janji kompensasi; jika melanggar atau node AI error, `WF3` membuat tiket `ops.tickets`, mengabari grup CS, dan menjawab terkendali `eskalasi_cs`.
 2. **Pencegahan Banjir Alert Pasca-Evidence di VPS:** Setelah sinkronisasi stok berjalan sukses minimal satu kali di VPS dan seluruh bukti diambil, **kedua node `Schedule Trigger` pada `WF1` (sinkron 15 menit dan digest 07.00 WIB) di-*Deactivate* lalu `WF1` di-*Publish* ulang**. Dengan begitu, 205 baris stok terbaru tetap tersimpan dan endpoint `POST /webhook/h8mart-order` tetap aktif melayani smoke test penilai, sementara grup Telegram tidak dibanjiri alert `M009` tiap 15 menit.
 3. **Prosedur Rollback Cepat:**
@@ -424,6 +451,7 @@ h8mart-ops/
     ├── wf1-stock-sync-order-digest.json
     ├── wf2-merchant-data-tools.json
     ├── wf3-ai-merchant-assistant.json
+    ├── wf3b-telegram-group-assistant.json
     ├── wf4-compensation-refund.json
     └── wf5-error-monitoring.json
 ```
